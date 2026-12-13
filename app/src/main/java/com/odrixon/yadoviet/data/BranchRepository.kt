@@ -67,7 +67,9 @@ object BranchRepository {
     }
 
     suspend fun load() {
-        _loadState.value = BranchLoadState.Loading
+        // Tải lại khi đã có dữ liệu (quay về trang chủ) → làm ngầm, không hiện trạng thái đang tải
+        val silent = _loadState.value is BranchLoadState.Loaded
+        if (!silent) _loadState.value = BranchLoadState.Loading
         try {
             val array = AuthRepository.authorized { bearer ->
                 ApiClient.get("/branches", bearer).optJSONArray("data") ?: JSONArray()
@@ -77,7 +79,7 @@ object BranchRepository {
             _selected.value = pickDefault(list)?.also { save(it) }
             _loadState.value = BranchLoadState.Loaded
         } catch (e: ApiException) {
-            _loadState.value = BranchLoadState.Failed(e.message ?: "Không tải được danh sách chi nhánh")
+            if (!silent) _loadState.value = BranchLoadState.Failed(e.message ?: "Không tải được danh sách chi nhánh")
         }
     }
 

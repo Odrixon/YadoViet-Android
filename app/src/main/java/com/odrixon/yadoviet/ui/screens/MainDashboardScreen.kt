@@ -7,6 +7,8 @@ import com.odrixon.yadoviet.ui.screens.tabs.ManageTab
 import com.odrixon.yadoviet.ui.components.BlueTabHeader
 import com.odrixon.yadoviet.ui.components.dashboard.RevenueCard
 import com.odrixon.yadoviet.ui.components.dashboard.BranchSelector
+import com.odrixon.yadoviet.data.ApiConfig
+import com.odrixon.yadoviet.data.BranchLoadState
 import com.odrixon.yadoviet.data.BranchRepository
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.platform.LocalDensity
@@ -103,7 +106,22 @@ fun MainDashboardScreen(
     val branches by BranchRepository.branches.collectAsState()
     val selectedBranch by BranchRepository.selected.collectAsState()
     val branchLoadState by BranchRepository.loadState.collectAsState()
-    LaunchedEffect(Unit) { BranchRepository.load() }
+
+    // Đăng nhập / đăng ký / mở lại app mà chưa có cơ sở nào → mở "Danh sách Cơ sở" để tạo cơ sở đầu tiên
+    // (trang đó ẩn nút ✕ cho đến khi có cơ sở). Chỉ chạy lại khi kết quả tải thay đổi.
+    LaunchedEffect(branchLoadState, branches) {
+        if (branchLoadState is BranchLoadState.Loaded && branches.isEmpty())
+            onNavigateToWeb("${ApiConfig.WEB_ORIGIN}/manage/branch", "Danh sách Cơ sở")
+    }
+    // Tải cơ sở khi mở và mỗi lần quay lại trang chủ (vd: vừa tạo cơ sở đầu tiên trên trang web)
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) scope.launch { BranchRepository.load() }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     // Một WebView duy nhất dùng chung cho các tab web (Phòng, Hóa đơn): đổi tab = nạp URL khác.
     // Lưu tab web gần nhất để WebView tiếp tục hiển thị đúng trang khi bị ẩn ở tab native.
     var lastWebTab by remember { mutableStateOf<Int?>(null) }
@@ -243,44 +261,51 @@ fun MainDashboardScreen(
                         }
 
                         // Notification Button with badge
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .shadow(
-                                    elevation = 4.dp,
-                                    shape = CircleShape,
-                                    ambientColor = Color.Black.copy(alpha = 0.08f),
-                                    spotColor = Color.Black.copy(alpha = 0.12f)
-                                )
-                                .clip(CircleShape)
-                                .background(Color.White)
-                                .clickable {
-                                    Toast.makeText(context, "2 thông báo mới", Toast.LENGTH_SHORT).show()
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_bell),
-                                contentDescription = "Notifications",
-                                tint = Color(0xFF1E293B),
-                                modifier = Modifier.size(17.dp)
-                            )
-                            // Badge
+                        // Khung ngoài KHÔNG cắt (clip) → số đỏ nằm đè lên mép nút tròn mà không bị cắt mất
+                        Box(modifier = Modifier.size(36.dp)) {
                             Box(
                                 modifier = Modifier
-                                    .size(16.dp)
+                                    .fillMaxSize()
+                                    .shadow(
+                                        elevation = 4.dp,
+                                        shape = CircleShape,
+                                        ambientColor = Color.Black.copy(alpha = 0.08f),
+                                        spotColor = Color.Black.copy(alpha = 0.12f)
+                                    )
                                     .clip(CircleShape)
-                                    .background(Color(0xFFEF4444))
-                                    .border(1.5.dp, Color.White, CircleShape)
-                                    .align(Alignment.TopEnd)
-                                    .offset(x = 2.dp, y = (-2).dp),
+                                    .background(Color.White)
+                                    .clickable {
+                                        // Mở trang Thông báo (web) trong WebView
+                                        onNavigateToWeb("${ApiConfig.WEB_ORIGIN}/manage/notification", "Thông báo")
+                                    },
                                 contentAlignment = Alignment.Center
                             ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.ic_bell),
+                                    contentDescription = "Notifications",
+                                    tint = Color(0xFF1E293B),
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                            // Badge: offset trước rồi mới vẽ nền → cả hình tròn đỏ dịch ra góc, không bị lệch nền/chữ
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = 6.dp, y = (-6).dp)
+                                    .size(21.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFE11D48))
+                                    .border(2.dp, Color.White, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                // Số to, đậm, căn giữa đúng (lineHeight = fontSize để không lệch xuống dưới)
                                 Text(
                                     text = "2",
                                     color = Color.White,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold
+                                    fontSize = 11.sp,
+                                    lineHeight = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
                                 )
                             }
                         }

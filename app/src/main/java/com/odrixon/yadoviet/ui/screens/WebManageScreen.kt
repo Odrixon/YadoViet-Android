@@ -1,5 +1,8 @@
 package com.odrixon.yadoviet.ui.screens
 
+import com.odrixon.yadoviet.data.BranchLoadState
+import com.odrixon.yadoviet.data.BranchRepository
+
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.view.ViewGroup
@@ -38,6 +41,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -89,6 +95,8 @@ fun WebManageScreen(
     var hasError by remember { mutableStateOf(false) }
     // URL mới nhất (đổi khi chuyển tab dùng chung WebView); callback trong WebView đọc qua state này
     val latestUrl by rememberUpdatedState(initialUrl)
+    val latestOnClose by rememberUpdatedState(onCloseClick)
+    val scope = rememberCoroutineScope()
     // Khi đổi sang trang của tab khác: xóa lịch sử sau khi tải xong để nút Back không quay về trang tab cũ
     var clearHistoryOnLoad by remember { mutableStateOf(false) }
     // Đổi chi nhánh bên native (dropdown thẻ doanh thu) → cập nhật ngay trang web đang mở
@@ -154,10 +162,19 @@ fun WebManageScreen(
     val customUserAgent = "Mozilla/5.0 (Linux; Android 13; SM-G998B Build/TP1A.220624.014; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/115.0.5790.166 Mobile Safari/537.36 YadoVietApp/8.10.0 YadoVietTheme/light" +
         if (embedded) " YadoVietTab/1" else ""
 
+    // Chưa có cơ sở nào (tài khoản mới) → bắt buộc tạo cơ sở: ẩn nút ✕, không cho thoát bằng nút Back.
+    // Tải lại danh sách cơ sở mỗi khi trang web đổi URL (vd: tạo cơ sở xong quay về danh sách) để hiện lại ✕.
+    val branches by BranchRepository.branches.collectAsState()
+    val branchLoadState by BranchRepository.loadState.collectAsState()
+    val mustCreateBranch = !embedded && branchLoadState is BranchLoadState.Loaded && branches.isEmpty()
+    LaunchedEffect(currentUrl) {
+        if (!embedded && (branchLoadState !is BranchLoadState.Loaded || branches.isEmpty())) BranchRepository.load()
+    }
+
     BackHandler(enabled = active) {
         if (webView?.canGoBack() == true) {
             webView?.goBack()
-        } else {
+        } else if (!mustCreateBranch) {
             onCloseClick()
         }
     }
@@ -183,9 +200,11 @@ fun WebManageScreen(
                         domStorageEnabled = true
                         useWideViewPort = true
                         loadWithOverviewMode = true
-                        setSupportZoom(true)
-                        builtInZoomControls = true
+                        // App native: không cho phóng to/thu nhỏ trang bằng 2 ngón hay chạm đúp như trình duyệt
+                        setSupportZoom(false)
+                        builtInZoomControls = false
                         displayZoomControls = false
+                        textZoom = 100 // bỏ qua cỡ chữ hệ thống để giao diện không bị phóng chữ
                         cacheMode = WebSettings.LOAD_DEFAULT
                         userAgentString = customUserAgent
                         mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
@@ -221,6 +240,24 @@ fun WebManageScreen(
                                     statusBarColor = Color(android.graphics.Color.parseColor(colorHex))
                                 } catch (e: Exception) {
                                     // ignore invalid hex
+                                }
+                            }
+                        }
+
+                        /** Web (thẻ cơ sở trong app) → chọn cơ sở này bên native rồi về trang chủ. */
+                        @JavascriptInterface
+                        fun selectBranch(branchId: String) {
+                            val id = branchId.toLongOrNull() ?: return
+                            post {
+                                scope.launch {
+                                    var branch = BranchRepository.branches.value.firstOrNull { it.id == id }
+                                    if (branch == null) { // cơ sở vừa tạo trên web → tải lại danh sách
+                                        BranchRepository.load()
+                                        branch = BranchRepository.branches.value.firstOrNull { it.id == id }
+                                    }
+                                    if (branch?.selectable != true) return@launch
+                                    BranchRepository.select(branch)
+                                    if (!embedded) latestOnClose()
                                 }
                             }
                         }
@@ -283,6 +320,12 @@ fun WebManageScreen(
                                 // Load offline.html asset directly into the WebView
                                 view?.loadUrl("file:///android_asset/offline.html")
                             }
+                        }
+
+                        // Chuyển trang trong SPA (không tải lại) cũng cập nhật URL hiện tại
+                        override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                            super.doUpdateVisitedHistory(view, url, isReload)
+                            if (url != null && !url.startsWith("file:///android_asset")) currentUrl = url
                         }
 
                         override fun shouldOverrideUrlLoading(
@@ -367,8 +410,8 @@ fun WebManageScreen(
                     )
                 }
 
-                // Vertical Divider Line
-                Box(
+                // Vertical Divider Line + nút ✕ (ẩn khi bắt buộc tạo cơ sở đầu tiên)
+                if (!mustCreateBranch) Box(
                     modifier = Modifier
                         .width(1.dp)
                         .height(14.dp)
@@ -376,7 +419,7 @@ fun WebManageScreen(
                 )
 
                 // Close Button (X)
-                IconButton(
+                if (!mustCreateBranch) IconButton(
                     onClick = onCloseClick,
                     modifier = Modifier.size(32.dp)
                 ) {

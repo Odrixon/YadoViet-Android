@@ -67,7 +67,10 @@ object AuthRepository {
             "/auth/login",
             JSONObject().put("email", email.trim()).put("password", password)
         )
-        val data = res.getJSONObject("data")
+        return saveSession(res.getJSONObject("data"), remember)
+    }
+
+    private fun saveSession(data: JSONObject, remember: Boolean): AuthUser {
         accessToken = data.getString("accessToken")
         val user = AuthUser.fromJson(data.getJSONObject("user"))
         currentUser = user
@@ -77,6 +80,110 @@ object AuthRepository {
             .apply()
         return user
     }
+
+    /** Kết quả bước 1 đăng ký: id phiên chờ xác minh + số giây mã còn hiệu lực. */
+    data class PendingRegistration(val registrationId: String, val expiresIn: Int)
+
+    /** POST /auth/register — giống web: gửi mã xác minh về email, chưa tạo tài khoản. */
+    suspend fun register(
+        email: String,
+        password: String,
+        subdomain: String,
+        name: String,
+        innName: String
+    ): PendingRegistration {
+        val res = ApiClient.post(
+            "/auth/register",
+            JSONObject()
+                .put("email", email.trim())
+                .put("password", password)
+                .put("subdomain", subdomain)
+                .put("name", name.trim())
+                .put("inn_name", innName.trim())
+        )
+        val data = res.getJSONObject("data")
+        return PendingRegistration(data.getString("registrationId"), data.optInt("expiresIn", 600))
+    }
+
+    // ===== Quên mật khẩu (giống web ForgotPasswordForm) =====
+
+    /** POST /auth/forgot-password — gửi mã về email; trả requestId để gửi lại mã. */
+    suspend fun forgotPassword(email: String): String =
+        ApiClient.post("/auth/forgot-password", JSONObject().put("email", email.trim()))
+            .getJSONObject("data").getString("requestId")
+
+    /** POST /auth/forgot-password/resend */
+    suspend fun resendPasswordReset(email: String, requestId: String) {
+        ApiClient.post(
+            "/auth/forgot-password/resend",
+            JSONObject().put("email", email.trim()).put("requestId", requestId)
+        )
+    }
+
+    /** POST /auth/forgot-password/verify — đúng mã → token dùng để đặt mật khẩu mới. */
+    suspend fun verifyPasswordReset(email: String, otp: String): String =
+        ApiClient.post(
+            "/auth/forgot-password/verify",
+            JSONObject().put("email", email.trim()).put("otp", otp)
+        ).getJSONObject("data").getString("token")
+
+    /** POST /auth/reset-password */
+    suspend fun resetPassword(email: String, token: String, newPassword: String) {
+        ApiClient.post(
+            "/auth/reset-password",
+            JSONObject().put("email", email.trim()).put("token", token).put("newPassword", newPassword)
+        )
+    }
+
+    /** POST /auth/register/resend — gửi lại mã xác minh. */
+    suspend fun resendRegistration(registrationId: String) {
+        ApiClient.post("/auth/register/resend", JSONObject().put("registrationId", registrationId))
+    }
+
+    /** POST /auth/register/verify — tạo tài khoản, cấp phiên (refresh_token lưu vào cookie) và ghi nhớ đăng nhập. */
+    suspend fun verifyRegistration(registrationId: String, otp: String): AuthUser {
+        val res = ApiClient.post(
+            "/auth/register/verify",
+            JSONObject().put("registrationId", registrationId).put("otp", otp)
+        )
+        return saveSession(res.getJSONObject("data"), remember = true)
+    }
+
+    /**
+     * POST /auth/google/app/exchange — đổi mã một lần (deep link) + PKCE verifier.
+     * true: đã đăng nhập (lưu phiên). false: tài khoản Google mới, cần hoàn tất đăng ký
+     * (backend đã ghi cookie phiên đăng ký vào CookieManager dùng chung).
+     */
+    suspend fun exchangeGoogleCode(code: String, verifier: String): Boolean {
+        val res = ApiClient.post(
+            "/auth/google/app/exchange",
+            JSONObject().put("code", code).put("verifier", verifier)
+        )
+        val data = res.getJSONObject("data")
+        if (data.optBoolean("needsRegistration")) return false
+        saveSession(data, remember = true)
+        return true
+    }
+
+    /**
+     * Hoàn tất đăng nhập đã làm trên web (vd: Google trong WebView): web đã ghi refresh_token
+     * vào CookieManager dùng chung → refresh lấy access token, đọc /auth/me rồi lưu phiên (ghi nhớ).
+     */
+    suspend fun completeWebLogin(): AuthUser {
+        accessToken = null
+        val token = refreshAccessToken(staleToken = null)
+        val profile = ApiClient.get("/auth/me", token).optJSONObject("data") ?: JSONObject()
+        val user = AuthUser.fromJson(profile)
+        currentUser = user
+        prefs().edit()
+            .putString(KEY_USER, user.toJson().toString())
+            .putBoolean(KEY_REMEMBER, true)
+            .apply()
+        return user
+    }
+
+    /** Kiểm tra nhanh (đồng bộ, không chạm mạng/CookieManager) xem có phiên đã lưu cần khôi phục không. */
+    fun shouldRestoreSession(): Boolean = prefs().getBoolean(KEY_REMEMBER, false)
 
     /**
      * Khôi phục phiên khi mở app (dùng refresh token trong cookie).

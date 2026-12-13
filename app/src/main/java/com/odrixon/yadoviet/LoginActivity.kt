@@ -28,6 +28,18 @@ class LoginActivity : ComponentActivity() {
                     },
                     onLoginSuccess = {
                         startActivityAndFinishNoAnimation<MainActivity>()
+                    },
+                    onPendingVerification = { pending ->
+                        startActivityNoAnimation<RegisterActivity> {
+                            putExtra("EXTRA_REGISTRATION_ID", pending.registrationId)
+                            putExtra("EXTRA_EMAIL", pending.email)
+                            putExtra("EXTRA_EXPIRES_IN", pending.expiresIn)
+                            putExtra("EXTRA_RESEND_IN", pending.resendIn)
+                        }
+                    },
+                    onGoogleClick = {
+                        // Custom Tab + deep link; xong sẽ tự vào trang chủ
+                        startActivityNoAnimation<GoogleLoginActivity>()
                     }
                 )
             }

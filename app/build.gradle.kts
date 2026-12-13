@@ -58,6 +58,7 @@ dependencies {
     implementation(libs.camera.lifecycle)
     implementation(libs.camera.view)
     implementation(libs.zxing.core)
+    implementation(libs.androidx.browser) // Chrome Custom Tabs (đăng nhập Google)
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)

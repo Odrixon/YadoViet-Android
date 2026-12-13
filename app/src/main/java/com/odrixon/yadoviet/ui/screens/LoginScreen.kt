@@ -14,7 +14,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -69,6 +72,9 @@ fun LoginScreen(
     onForgotPasswordClick: () -> Unit,
     onRegisterClick: () -> Unit = {},
     onLoginSuccess: () -> Unit = {},
+    // Đăng nhập Google: chạy luồng của web trong WebView (GoogleLoginActivity)
+    onGoogleClick: () -> Unit = {},
+    onPendingVerification: (PendingVerification) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -105,7 +111,20 @@ fun LoginScreen(
                 }
                 onLoginSuccess()
             } catch (e: ApiException) {
-                errorMessage = e.message
+                // Email đã đăng ký nhưng chưa nhập mã xác minh (còn hạn) → sang bước nhập mã
+                val pending = e.data
+                if (e.errorCode == "EMAIL_NOT_VERIFIED" && pending != null) {
+                    onPendingVerification(
+                        PendingVerification(
+                            registrationId = pending.optString("registrationId"),
+                            email = pending.optString("email", email),
+                            expiresIn = pending.optInt("expiresIn"),
+                            resendIn = pending.optInt("resendIn")
+                        )
+                    )
+                } else {
+                    errorMessage = e.message
+                }
             } finally {
                 isSubmitting = false
             }
@@ -133,6 +152,9 @@ fun LoginScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp)
                 .padding(top = 16.dp, bottom = 24.dp)
@@ -356,10 +378,7 @@ fun LoginScreen(
 
             // Google Login Button
             GoogleLoginButton(
-                onClick = {
-                    // TODO: Google OAuth trên app cần luồng trình duyệt + deep link; tạm thời chưa hỗ trợ
-                    Toast.makeText(context, "Đăng nhập Google trên app sắp ra mắt. Vui lòng dùng email.", Toast.LENGTH_SHORT).show()
-                }
+                onClick = onGoogleClick
             )
 
             Spacer(modifier = Modifier.height(18.dp))

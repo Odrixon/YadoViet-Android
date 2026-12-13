@@ -18,7 +18,14 @@ object ApiConfig {
 }
 
 /** Lỗi trả về từ API, message lấy từ body chuẩn hóa của backend. */
-class ApiException(val statusCode: Int, message: String) : Exception(message)
+class ApiException(
+    val statusCode: Int,
+    message: String,
+    /** Mã lỗi nghiệp vụ trong trường `error` (vd: EMAIL_NOT_VERIFIED). */
+    val errorCode: String? = null,
+    /** Dữ liệu kèm lỗi (trường `data`), vd: registrationId để xác minh email. */
+    val data: JSONObject? = null
+) : Exception(message)
 
 /**
  * HTTP client tối giản (HttpURLConnection + org.json).
@@ -75,7 +82,12 @@ object ApiClient {
             val json = runCatching { JSONObject(text) }.getOrElse { JSONObject() }
 
             if (status !in 200..299) {
-                throw ApiException(status, readMessage(json) ?: defaultMessage(status))
+                throw ApiException(
+                    status,
+                    readMessage(json) ?: defaultMessage(status),
+                    json.optString("error").takeIf { it.isNotBlank() },
+                    json.optJSONObject("data")
+                )
             }
             json
         } catch (e: IOException) {

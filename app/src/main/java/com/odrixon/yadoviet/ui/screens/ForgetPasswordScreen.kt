@@ -1,6 +1,14 @@
 package com.odrixon.yadoviet.ui.screens
 
 import android.widget.Toast
+import kotlinx.coroutines.launch
+import com.odrixon.yadoviet.data.AuthRepository
+import com.odrixon.yadoviet.data.ApiException
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.imePadding
+import android.util.Patterns
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -65,6 +73,8 @@ import com.odrixon.yadoviet.ui.theme.TextPrimary
 import com.odrixon.yadoviet.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
 
+private const val RESEND_COOLDOWN_SECONDS = 60
+
 @Composable
 fun ForgetPasswordScreen(
     onBackClick: () -> Unit,
@@ -74,12 +84,12 @@ fun ForgetPasswordScreen(
     val context = LocalContext.current
     var currentStep by remember { mutableIntStateOf(1) }
 
-    // Step 1: Input
+    // Step 1: Email (backend chỉ hỗ trợ đặt lại mật khẩu qua email)
     var contactInput by remember { mutableStateOf("") }
 
-    // Step 2: OTP
+    // Step 2: OTP — timeLeft = số giây chờ trước khi được gửi lại mã (giống web: 60s)
     var otpCode by remember { mutableStateOf("") }
-    var timeLeft by remember { mutableIntStateOf(105) } // 01:45
+    var timeLeft by remember { mutableIntStateOf(RESEND_COOLDOWN_SECONDS) }
     val focusRequester = remember { FocusRequester() }
 
     // Step 3: New Password
@@ -88,7 +98,83 @@ fun ForgetPasswordScreen(
     var isNewPasswordVisible by remember { mutableStateOf(false) }
     var isConfirmNewPasswordVisible by remember { mutableStateOf(false) }
 
-    // Countdown Timer logic for Step 2
+    // Gọi API (giống web ForgotPasswordForm): forgot → verify (lấy token) → reset
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var requestId by remember { mutableStateOf<String?>(null) }
+    var resetToken by remember { mutableStateOf<String?>(null) }
+
+    fun runAction(action: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        errorMessage = null
+        scope.launch {
+            try {
+                action()
+            } catch (e: ApiException) {
+                errorMessage = e.message
+            } catch (e: Exception) {
+                errorMessage = "Không thể xử lý yêu cầu lúc này. Vui lòng thử lại."
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun sendCode() {
+        val email = contactInput.trim()
+        errorMessage = when {
+            email.isEmpty() -> "Vui lòng nhập email"
+            !Patterns.EMAIL_ADDRESS.matcher(email).matches() -> "Email không đúng định dạng"
+            else -> null
+        }
+        if (errorMessage != null) return
+        runAction {
+            requestId = AuthRepository.forgotPassword(email)
+            otpCode = ""
+            timeLeft = RESEND_COOLDOWN_SECONDS
+            currentStep = 2
+        }
+    }
+
+    fun verifyCode(code: String) {
+        if (code.length < 6) { errorMessage = "Vui lòng nhập đủ 6 chữ số"; return }
+        runAction {
+            resetToken = AuthRepository.verifyPasswordReset(contactInput, code)
+            currentStep = 3
+        }
+    }
+
+    fun resendCode() {
+        val id = requestId ?: return
+        if (timeLeft > 0) return
+        runAction {
+            AuthRepository.resendPasswordReset(contactInput, id)
+            otpCode = ""
+            timeLeft = RESEND_COOLDOWN_SECONDS
+            Toast.makeText(context, "Đã gửi lại mã xác minh", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun submitNewPassword() {
+        errorMessage = when {
+            newPassword.length < 6 -> "Mật khẩu phải có tối thiểu 6 ký tự"
+            newPassword != confirmNewPassword -> "Mật khẩu xác nhận không khớp"
+            else -> null
+        }
+        val token = resetToken
+        if (errorMessage != null || token == null) return
+        runAction {
+            AuthRepository.resetPassword(contactInput, token, newPassword)
+            newPassword = ""
+            confirmNewPassword = ""
+            currentStep = 4
+        }
+    }
+
+
+    // Đếm ngược thời gian chờ gửi lại mã (bước 2)
     LaunchedEffect(currentStep, timeLeft) {
         if (currentStep == 2 && timeLeft > 0) {
             delay(1000)
@@ -116,6 +202,9 @@ fun ForgetPasswordScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp)
                 .padding(top = 16.dp, bottom = 24.dp)
@@ -128,11 +217,12 @@ fun ForgetPasswordScreen(
             ) {
                 IconButton(
                     onClick = {
-                        when (currentStep) {
-                            1 -> onBackClick()
-                            2 -> currentStep = 1
-                            3 -> currentStep = 2
-                            4 -> onLoginClick()
+                        errorMessage = null
+                        when {
+                            busy -> Unit
+                            currentStep == 1 -> onBackClick()
+                            currentStep == 4 -> onLoginClick()
+                            else -> currentStep = 1 // mã / token chỉ dùng 1 lần → làm lại từ đầu
                         }
                     },
                     modifier = Modifier
@@ -215,7 +305,7 @@ fun ForgetPasswordScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Nhập số điện thoại hoặc email đã đăng ký của bạn. Chúng tôi sẽ gửi mã xác thực OTP.",
+                            text = "Nhập email đã đăng ký. Chúng tôi sẽ gửi mã xác minh 6 số về email này.",
                             color = TextSecondary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
@@ -227,7 +317,7 @@ fun ForgetPasswordScreen(
 
                     Column {
                         Text(
-                            text = "Số điện thoại hoặc Email",
+                            text = "Email",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = TextPrimary,
@@ -235,24 +325,22 @@ fun ForgetPasswordScreen(
                         )
                         AppTextField(
                             value = contactInput,
-                            onValueChange = { contactInput = it },
-                            placeholder = "Ví dụ: 0987654321 hoặc email@domain.com",
-                            leadingIcon = painterResource(id = R.drawable.ic_sms)
+                            onValueChange = { contactInput = it.trim(); errorMessage = null },
+                            placeholder = "email@domain.com",
+                            leadingIcon = painterResource(id = R.drawable.ic_mail),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
                         )
                     }
 
                     Spacer(modifier = Modifier.height(20.dp))
 
+                    errorMessage?.let { ForgotError(it) }
+
                     PrimaryPillButton(
-                        text = "Gửi mã xác thực OTP",
-                        onClick = {
-                            if (contactInput.trim().isEmpty()) {
-                                Toast.makeText(context, "Vui lòng nhập số điện thoại hoặc email", Toast.LENGTH_SHORT).show()
-                                return@PrimaryPillButton
-                            }
-                            timeLeft = 105
-                            currentStep = 2
-                        }
+                        text = if (busy) "Đang gửi mã..." else "Gửi mã xác minh",
+                        enabled = !busy,
+                        trailingIcon = if (busy) null else painterResource(id = R.drawable.ic_arrow_forward),
+                        onClick = { sendCode() }
                     )
 
                     Spacer(modifier = Modifier.height(18.dp))
@@ -282,7 +370,7 @@ fun ForgetPasswordScreen(
                 2 -> {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            text = "Xác thực mã OTP",
+                            text = "Nhập mã xác minh",
                             color = TextPrimary,
                             fontSize = 22.sp,
                             fontWeight = FontWeight.ExtraBold,
@@ -290,7 +378,7 @@ fun ForgetPasswordScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Mã xác thực gồm 6 số đã được gửi tới\n$contactInput",
+                            text = "Mã gồm 6 số đã được gửi tới\n$contactInput",
                             color = TextSecondary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
@@ -312,6 +400,8 @@ fun ForgetPasswordScreen(
                             onValueChange = {
                                 if (it.length <= 6 && it.all { char -> char.isDigit() }) {
                                     otpCode = it
+                                    errorMessage = null
+                                    if (it.length == 6) verifyCode(it) // đủ 6 số → tự xác minh
                                 }
                             },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -361,54 +451,48 @@ fun ForgetPasswordScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val minutes = timeLeft / 60
-                        val seconds = timeLeft % 60
-                        val timeFormatted = String.format("%02d:%02d", minutes, seconds)
-
                         Text(
-                            text = "Hết hạn sau: $timeFormatted",
-                            color = if (timeLeft < 30) Color(0xFFEF4444) else TextSecondary,
+                            text = "Không nhận được mã?",
+                            color = TextSecondary,
                             fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.Medium
                         )
 
                         Text(
-                            text = "Gửi lại mã",
-                            color = BrandPrimary,
+                            text = if (timeLeft > 0) "Gửi lại sau ${timeLeft}s" else "Gửi lại mã",
+                            color = if (timeLeft > 0 || busy) TextSecondary else BrandPrimary,
                             fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.clickable {
-                                timeLeft = 105
-                                otpCode = ""
-                                Toast.makeText(context, "Đã gửi lại mã OTP mới!", Toast.LENGTH_SHORT).show()
-                            }
+                            fontWeight = if (timeLeft > 0) FontWeight.Medium else FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .clickable(enabled = timeLeft <= 0 && !busy) { resendCode() }
+                                .padding(4.dp)
                         )
                     }
 
                     Spacer(modifier = Modifier.height(20.dp))
 
+                    errorMessage?.let { ForgotError(it) }
+
                     PrimaryPillButton(
-                        text = "Xác thực mã OTP",
-                        onClick = {
-                            if (otpCode.length < 6) {
-                                Toast.makeText(context, "Vui lòng nhập đủ 6 chữ số OTP", Toast.LENGTH_SHORT).show()
-                                return@PrimaryPillButton
-                            }
-                            currentStep = 3
-                        }
+                        text = if (busy) "Đang xác minh..." else "Xác minh mã",
+                        enabled = !busy && otpCode.length == 6,
+                        trailingIcon = if (busy) null else painterResource(id = R.drawable.ic_arrow_forward),
+                        onClick = { verifyCode(otpCode) }
                     )
 
                     Spacer(modifier = Modifier.height(14.dp))
 
                     Text(
-                        text = "← Thay đổi số điện thoại / email",
+                        text = "← Đổi email khác",
                         color = TextSecondary,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.Center,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { currentStep = 1 }
+                            .clickable(enabled = !busy) { errorMessage = null; currentStep = 1 }
+                            .padding(8.dp)
                     )
                 }
 
@@ -445,8 +529,8 @@ fun ForgetPasswordScreen(
                         )
                         AppTextField(
                             value = newPassword,
-                            onValueChange = { newPassword = it },
-                            placeholder = "Nhập mật khẩu mới",
+                            onValueChange = { newPassword = it; errorMessage = null },
+                            placeholder = "Tối thiểu 6 ký tự",
                             leadingIcon = painterResource(id = R.drawable.ic_lock),
                             visualTransformation = if (isNewPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -479,7 +563,7 @@ fun ForgetPasswordScreen(
                         )
                         AppTextField(
                             value = confirmNewPassword,
-                            onValueChange = { confirmNewPassword = it },
+                            onValueChange = { confirmNewPassword = it; errorMessage = null },
                             placeholder = "Nhập lại mật khẩu mới",
                             leadingIcon = painterResource(id = R.drawable.ic_shield),
                             visualTransformation = if (isConfirmNewPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
@@ -502,51 +586,15 @@ fun ForgetPasswordScreen(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // Password Strength Indicator
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "Độ bảo mật mật khẩu",
-                                fontSize = 11.5.sp,
-                                color = TextSecondary,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                text = "Mạnh (Tốt)",
-                                fontSize = 11.5.sp,
-                                color = BrandPrimary,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Box(modifier = Modifier.weight(1f).height(5.dp).clip(CircleShape).background(BrandPrimary))
-                            Box(modifier = Modifier.weight(1f).height(5.dp).clip(CircleShape).background(BrandPrimary))
-                            Box(modifier = Modifier.weight(1f).height(5.dp).clip(CircleShape).background(BrandPrimary))
-                        }
-                    }
-
                     Spacer(modifier = Modifier.height(20.dp))
 
+                    errorMessage?.let { ForgotError(it) }
+
                     PrimaryPillButton(
-                        text = "Xác nhận đổi mật khẩu",
-                        onClick = {
-                            if (newPassword.length < 6) {
-                                Toast.makeText(context, "Mật khẩu cần tối thiểu 6 ký tự", Toast.LENGTH_SHORT).show()
-                                return@PrimaryPillButton
-                            }
-                            if (newPassword != confirmNewPassword) {
-                                Toast.makeText(context, "Mật khẩu xác nhận không khớp", Toast.LENGTH_SHORT).show()
-                                return@PrimaryPillButton
-                            }
-                            currentStep = 4
-                        }
+                        text = if (busy) "Đang cập nhật..." else "Đổi mật khẩu",
+                        enabled = !busy,
+                        trailingIcon = if (busy) null else painterResource(id = R.drawable.ic_arrow_forward),
+                        onClick = { submitNewPassword() }
                     )
                 }
 
@@ -609,4 +657,20 @@ fun ForgetPasswordScreen(
             Spacer(modifier = Modifier.height(30.dp))
         }
     }
+}
+
+/** Hộp báo lỗi (giống màn Đăng nhập / Đăng ký). */
+@Composable
+private fun ForgotError(message: String) {
+    Text(
+        text = message,
+        color = Color(0xFFE11D48),
+        fontSize = 13.sp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color(0xFFFFF1F2))
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    )
+    Spacer(modifier = Modifier.height(12.dp))
 }

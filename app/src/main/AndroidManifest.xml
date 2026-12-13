@@ -53,6 +53,20 @@
             android:exported="false"
             android:screenOrientation="portrait" />
 
+        <!-- Google Login: Chrome Custom Tab, nhận kết quả qua deep link yadoviet://auth/google -->
+        <activity
+            android:name=".GoogleLoginActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:screenOrientation="portrait">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="yadoviet" android:host="auth" android:path="/google" />
+            </intent-filter>
+        </activity>
+
         <!-- Register Activity -->
         <activity
             android:name=".RegisterActivity"
