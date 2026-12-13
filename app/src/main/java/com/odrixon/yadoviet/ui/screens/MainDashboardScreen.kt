@@ -3,7 +3,6 @@ package com.odrixon.yadoviet.ui.screens
 import android.widget.Toast
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.key
 import com.odrixon.yadoviet.ui.screens.tabs.ManageTab
 import android.app.Activity
 import androidx.compose.animation.animateColorAsState
@@ -90,8 +89,9 @@ fun MainDashboardScreen(
     val context = LocalContext.current
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var isScanningQr by remember { mutableStateOf(false) }
-    // Tab web (Phòng, Hóa đơn) đã mở → giữ WebView sống khi chuyển tab để không phải tải lại
-    var visitedWebTabs by remember { mutableStateOf(emptySet<Int>()) }
+    // Một WebView duy nhất dùng chung cho các tab web (Phòng, Hóa đơn): đổi tab = nạp URL khác.
+    // Lưu tab web gần nhất để WebView tiếp tục hiển thị đúng trang khi bị ẩn ở tab native.
+    var lastWebTab by remember { mutableStateOf<Int?>(null) }
 
     // ===== Status bar: trong suốt + icon trắng khi ở đầu trang, nền trắng + icon tối khi cuộn qua banner =====
     val scrollState = rememberScrollState()
@@ -109,29 +109,17 @@ fun MainDashboardScreen(
     )
     // Tab Trang chủ: theo vị trí cuộn. Các tab khác có header xanh → luôn icon trắng.
     LaunchedEffect(isStatusBarSolid, isScanningQr, selectedTab) {
-        if (isScanningQr) return@LaunchedEffect
+        // Tab web: WebManageScreen tự chọn màu icon theo màu header của trang
+        if (isScanningQr || selectedTab in WEB_TABS) return@LaunchedEffect
         val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
         WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = when (selectedTab) {
             0 -> isStatusBarSolid      // Trang chủ: theo vị trí cuộn
-            3 -> false                 // Quản lý: header xanh → icon trắng
-            else -> true               // Tab web: header trắng → icon tối
+            else -> false              // Quản lý: header xanh → icon trắng
         }
     }
 
-    if (isScanningQr) {
-        QrScannerScreen(
-            onQrScanned = { result ->
-                isScanningQr = false
-                Toast.makeText(context, "Đã quét thành công: $result", Toast.LENGTH_LONG).show()
-                if (result.startsWith("http://") || result.startsWith("https://")) {
-                    onNavigateToWeb(result, "Chi tiết")
-                }
-            },
-            onClose = {
-                isScanningQr = false
-            }
-        )
-    } else {
+    // Màn quét QR phủ lên trên, KHÔNG thay thế màn chính → WebView của tab web không bị hủy/tải lại
+    Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             bottomBar = {
                 MainBottomNavigation(
@@ -139,7 +127,7 @@ fun MainDashboardScreen(
                     onTabSelected = { tabIndex ->
                         // Chuyển tab tại chỗ, bottom bar luôn hiển thị (không mở WebView)
                         selectedTab = tabIndex
-                        if (tabIndex in WEB_TABS) visitedWebTabs = visitedWebTabs + tabIndex
+                        if (tabIndex in WEB_TABS) lastWebTab = tabIndex
                     },
                     onQrClick = {
                         isScanningQr = true
@@ -207,7 +195,7 @@ fun MainDashboardScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Xin chào, Người dùng 👋",
+                        text = "Xin chào, ${com.odrixon.yadoviet.data.AuthRepository.currentUser?.displayName ?: "Chủ trọ"} 👋",
                         color = TextPrimary,
                         fontSize = 19.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -352,24 +340,49 @@ fun MainDashboardScreen(
           }
 
           // ===== Tab Phòng / Hóa đơn: WebView nhúng, bottom bar vẫn hiển thị =====
-          WEB_TABS.forEach { (tab, page) ->
-              if (tab in visitedWebTabs) key(tab) {
-                  val active = selectedTab == tab
-                  WebManageScreen(
-                      initialUrl = page.first,
-                      title = page.second,
-                      onCloseClick = { selectedTab = 0 }, // Back ở trang đầu → về Trang chủ
-                      embedded = true,
-                      active = active,
-                      modifier = if (active) {
-                          Modifier.padding(bottom = innerPadding.calculateBottomPadding())
-                      } else {
-                          Modifier.size(0.dp) // ẩn nhưng giữ trạng thái WebView
-                      }
-                  )
-              }
+          lastWebTab?.let { webTab ->
+              val page = WEB_TABS.getValue(webTab)
+              val active = selectedTab in WEB_TABS && !isScanningQr
+              WebManageScreen(
+                  initialUrl = page.first, // đổi URL → cùng WebView nạp trang mới
+                  title = page.second,
+                  onCloseClick = { selectedTab = 0 }, // Back ở trang đầu → về Trang chủ
+                  embedded = true,
+                  active = active,
+                  modifier = if (active) {
+                      Modifier.padding(bottom = innerPadding.calculateBottomPadding())
+                  } else {
+                      Modifier.size(0.dp) // ẩn nhưng giữ WebView (không tạo lại)
+                  }
+              )
           }
          }
+        }
+
+        if (isScanningQr) {
+            // Chặn chạm xuyên xuống bottom bar / trang bên dưới
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
+            ) {
+                QrScannerScreen(
+                    onQrScanned = { result ->
+                        isScanningQr = false
+                        Toast.makeText(context, "Đã quét thành công: $result", Toast.LENGTH_LONG).show()
+                        if (result.startsWith("http://") || result.startsWith("https://")) {
+                            onNavigateToWeb(result, "Chi tiết")
+                        }
+                    },
+                    onClose = {
+                        isScanningQr = false
+                    }
+                )
+            }
         }
     }
 }

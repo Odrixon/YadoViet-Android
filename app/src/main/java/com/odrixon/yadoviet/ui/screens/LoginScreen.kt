@@ -31,6 +31,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import android.util.Patterns
+import com.odrixon.yadoviet.data.ApiException
+import com.odrixon.yadoviet.data.AuthRepository
+import com.odrixon.yadoviet.data.CredentialStore
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,10 +72,45 @@ fun LoginScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var phoneOrEmail by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    // Tự điền email + mật khẩu đã ghi nhớ (mật khẩu mã hóa bằng Android Keystore)
+    val savedCredentials = remember { CredentialStore.load(context) }
+    var phoneOrEmail by remember { mutableStateOf(savedCredentials?.email.orEmpty()) }
+    var password by remember { mutableStateOf(savedCredentials?.password.orEmpty()) }
     var isPasswordVisible by remember { mutableStateOf(false) }
     var rememberLogin by remember { mutableStateOf(true) }
+    var isSubmitting by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    fun submitLogin() {
+        val email = phoneOrEmail.trim()
+        errorMessage = when {
+            email.isEmpty() -> "Vui lòng nhập email"
+            !Patterns.EMAIL_ADDRESS.matcher(email).matches() -> "Email không đúng định dạng"
+            password.isEmpty() -> "Vui lòng nhập mật khẩu"
+            password.length < 6 -> "Mật khẩu phải có tối thiểu 6 ký tự"
+            else -> null
+        }
+        if (errorMessage != null || isSubmitting) return
+
+        isSubmitting = true
+        scope.launch {
+            try {
+                AuthRepository.login(email, password, rememberLogin)
+                // Chỉ ghi nhớ khi đăng nhập thành công; bỏ tick → xóa thông tin đã lưu
+                if (rememberLogin) {
+                    runCatching { CredentialStore.save(context, email, password) }
+                } else {
+                    CredentialStore.clear(context)
+                }
+                onLoginSuccess()
+            } catch (e: ApiException) {
+                errorMessage = e.message
+            } finally {
+                isSubmitting = false
+            }
+        }
+    }
 
     Box(
         modifier = modifier
@@ -176,8 +217,8 @@ fun LoginScreen(
             // Phone or Email Input
             AppTextField(
                 value = phoneOrEmail,
-                onValueChange = { phoneOrEmail = it },
-                placeholder = "Số điện thoại hoặc email",
+                onValueChange = { phoneOrEmail = it; errorMessage = null },
+                placeholder = "Email",
                 leadingIcon = painterResource(id = R.drawable.ic_smartphone),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
             )
@@ -187,7 +228,7 @@ fun LoginScreen(
             // Password Input
             AppTextField(
                 value = password,
-                onValueChange = { password = it },
+                onValueChange = { password = it; errorMessage = null },
                 placeholder = "Mật khẩu",
                 leadingIcon = painterResource(id = R.drawable.ic_lock),
                 visualTransformation = if (isPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
@@ -261,21 +302,27 @@ fun LoginScreen(
 
             Spacer(modifier = Modifier.height(18.dp))
 
+            // Lỗi đăng nhập (từ validate hoặc API)
+            errorMessage?.let { message ->
+                Text(
+                    text = message,
+                    color = androidx.compose.ui.graphics.Color(0xFFE11D48),
+                    fontSize = 13.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(androidx.compose.ui.graphics.Color(0xFFFFF1F2))
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+
             // Submit Button
             PrimaryPillButton(
-                text = "Đăng nhập",
-                onClick = {
-                    if (phoneOrEmail.trim().isEmpty()) {
-                        Toast.makeText(context, "Vui lòng nhập số điện thoại hoặc email", Toast.LENGTH_SHORT).show()
-                        return@PrimaryPillButton
-                    }
-                    if (password.trim().isEmpty()) {
-                        Toast.makeText(context, "Vui lòng nhập mật khẩu", Toast.LENGTH_SHORT).show()
-                        return@PrimaryPillButton
-                    }
-                    Toast.makeText(context, "Đăng nhập thành công!", Toast.LENGTH_SHORT).show()
-                    onLoginSuccess()
-                }
+                text = if (isSubmitting) "Đang đăng nhập..." else "Đăng nhập",
+                enabled = !isSubmitting,
+                trailingIcon = if (isSubmitting) null else painterResource(id = R.drawable.ic_arrow_forward),
+                onClick = { submitLogin() }
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -310,8 +357,8 @@ fun LoginScreen(
             // Google Login Button
             GoogleLoginButton(
                 onClick = {
-                    Toast.makeText(context, "Đang kết nối Google Sign-in...", Toast.LENGTH_SHORT).show()
-                    onLoginSuccess()
+                    // TODO: Google OAuth trên app cần luồng trình duyệt + deep link; tạm thời chưa hỗ trợ
+                    Toast.makeText(context, "Đăng nhập Google trên app sắp ra mắt. Vui lòng dùng email.", Toast.LENGTH_SHORT).show()
                 }
             )
 

@@ -42,12 +42,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -84,6 +87,45 @@ fun WebManageScreen(
     var showMenu by remember { mutableStateOf(false) }
     var currentUrl by remember { mutableStateOf(initialUrl) }
     var hasError by remember { mutableStateOf(false) }
+    // URL mới nhất (đổi khi chuyển tab dùng chung WebView); callback trong WebView đọc qua state này
+    val latestUrl by rememberUpdatedState(initialUrl)
+    // Khi đổi sang trang của tab khác: xóa lịch sử sau khi tải xong để nút Back không quay về trang tab cũ
+    var clearHistoryOnLoad by remember { mutableStateOf(false) }
+    LaunchedEffect(initialUrl) {
+        val wv = webView ?: return@LaunchedEffect // lần đầu: factory tự loadUrl
+        if (wv.url == initialUrl) return@LaunchedEffect
+
+        // Ưu tiên chuyển trang trong SPA (không tải lại, giữ cache dữ liệu của web).
+        // Chỉ khi trang hiện tại không hỗ trợ (vd đang ở trang lỗi offline) mới loadUrl.
+        val targetUri = android.net.Uri.parse(initialUrl)
+        val currentUri = wv.url?.let { android.net.Uri.parse(it) }
+        val sameOrigin = currentUri != null &&
+            currentUri.scheme == targetUri.scheme && currentUri.authority == targetUri.authority
+        val path = targetUri.encodedPath.orEmpty() +
+            (targetUri.encodedQuery?.let { "?$it" } ?: "")
+
+        fun fullReload() {
+            clearHistoryOnLoad = true
+            hasError = false
+            isLoading = true
+            wv.loadUrl(initialUrl)
+        }
+
+        if (!sameOrigin || hasError) {
+            fullReload()
+            return@LaunchedEffect
+        }
+        val js = "(function(){return !!(window.YadoVietNavigate && window.YadoVietNavigate(" +
+            org.json.JSONObject.quote(path) + "));})()"
+        wv.evaluateJavascript(js) { result ->
+            if (result == "true") {
+                // Đổi tab không để lại lịch sử của tab trước cho nút Back
+                wv.postDelayed({ wv.clearHistory() }, 300)
+            } else {
+                fullReload()
+            }
+        }
+    }
 
     // Dynamic Status Bar & Container Background Color (Default: Color.White cho loading.html, offline.html và các trang quản lý có header trắng)
     var statusBarColor by remember { mutableStateOf(Color.White) }
@@ -94,11 +136,14 @@ fun WebManageScreen(
         if (window != null && active) {
             if (!embedded) window.statusBarColor = statusBarColor.toArgb()
             val insetsController = WindowCompat.getInsetsController(window, view)
-            insetsController.isAppearanceLightStatusBars = true
+            // Icon tối trên nền sáng, icon trắng trên nền đậm (vd header xanh #032C95)
+            insetsController.isAppearanceLightStatusBars = statusBarColor.luminance() > 0.5f
         }
     }
 
-    val customUserAgent = "Mozilla/5.0 (Linux; Android 13; SM-G998B Build/TP1A.220624.014; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/115.0.5790.166 Mobile Safari/537.36 YadoVietApp/8.10.0 YadoVietTheme/light"
+    // embedded (tab Phòng/Hóa đơn) thêm "YadoVietTab" để web dùng header xanh; trang mở riêng dùng header trắng
+    val customUserAgent = "Mozilla/5.0 (Linux; Android 13; SM-G998B Build/TP1A.220624.014; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/115.0.5790.166 Mobile Safari/537.36 YadoVietApp/8.10.0 YadoVietTheme/light" +
+        if (embedded) " YadoVietTab/1" else ""
 
     BackHandler(enabled = active) {
         if (webView?.canGoBack() == true) {
@@ -174,7 +219,7 @@ fun WebManageScreen(
                             post {
                                 hasError = false
                                 isLoading = true
-                                loadUrl(initialUrl)
+                                loadUrl(latestUrl)
                             }
                         }
                     }, "YadoVietNative")
@@ -183,10 +228,10 @@ fun WebManageScreen(
                         override fun onProgressChanged(view: WebView?, newProgress: Int) {
                             progress = newProgress / 100f
                             if (newProgress >= 100) {
-                                // Fallback delay if JS bridge didn't fire
+                                // Dự phòng khi web không gửi "web_ready" (trang ngoài, trang lỗi...)
                                 postDelayed({
                                     isLoading = false
-                                }, 800)
+                                }, 1500)
                             }
                         }
                     }
@@ -203,9 +248,14 @@ fun WebManageScreen(
                         override fun onPageFinished(view: WebView?, url: String?) {
                             if (url?.startsWith("file:///android_asset") != true) {
                                 url?.let { currentUrl = it }
+                                if (clearHistoryOnLoad) {
+                                    view?.clearHistory()
+                                    clearHistoryOnLoad = false
+                                }
+                                // Dự phòng; bình thường web gửi "web_ready" ngay khi hiển thị xong
                                 postDelayed({
                                     isLoading = false
-                                }, 800)
+                                }, 1500)
                             } else {
                                 isLoading = false
                             }
@@ -247,7 +297,7 @@ fun WebManageScreen(
         AnimatedVisibility(
             visible = active && isLoading && !hasError,
             enter = androidx.compose.animation.EnterTransition.None,
-            exit = fadeOut(animationSpec = androidx.compose.animation.core.tween(durationMillis = 300))
+            exit = fadeOut(animationSpec = androidx.compose.animation.core.tween(durationMillis = 150))
         ) {
             AndroidView(
                 factory = { ctx ->

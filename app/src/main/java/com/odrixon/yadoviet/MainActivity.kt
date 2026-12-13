@@ -4,6 +4,9 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.lifecycle.lifecycleScope
+import com.odrixon.yadoviet.data.AuthRepository
+import kotlinx.coroutines.launch
 import com.odrixon.yadoviet.ui.screens.MainDashboardScreen
 import com.odrixon.yadoviet.ui.theme.YadoVietTheme
 import com.odrixon.yadoviet.utils.startActivityNoAnimation
@@ -47,11 +50,14 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                     onLogout = {
-                        startActivity(
-                            Intent(this, WelcomeActivity::class.java)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                        )
-                        finish()
+                        lifecycleScope.launch {
+                            AuthRepository.logout() // thu hồi refresh token + xóa cookie WebView
+                            startActivity(
+                                Intent(this@MainActivity, WelcomeActivity::class.java)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                            )
+                            finish()
+                        }
                     }
                 )
             }

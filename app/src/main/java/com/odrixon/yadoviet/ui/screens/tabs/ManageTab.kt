@@ -80,21 +80,26 @@ fun ManageTab(
     }
 }
 
+private fun initials(name: String?): String =
+    name?.split(" ", "@")?.filter { it.isNotBlank() }?.takeLast(2)
+        ?.joinToString("") { it.first().uppercase() }?.takeIf { it.isNotEmpty() } ?: "YV"
+
 @Composable
 private fun ProfileHeader() {
+    val user = com.odrixon.yadoviet.data.AuthRepository.currentUser
     Spacer(Modifier.height(16.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier = Modifier.size(52.dp).clip(CircleShape).background(Color.White),
             contentAlignment = Alignment.Center
         ) {
-            Text("ND", color = BrandPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text(initials(user?.displayName), color = BrandPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
         }
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Người dùng", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Text(user?.displayName ?: "Chủ trọ", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             Text(
-                "Chủ trọ · Gói PRO",
+                user?.innName?.takeIf { it.isNotBlank() } ?: "Chủ trọ",
                 color = Color.White,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
