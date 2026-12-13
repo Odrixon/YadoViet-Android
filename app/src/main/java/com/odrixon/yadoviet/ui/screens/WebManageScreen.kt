@@ -69,7 +69,12 @@ fun WebManageScreen(
     initialUrl: String,
     title: String = "YadoViet Quản lý",
     onCloseClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    // embedded = true: nhúng trong tab của màn chính (giữ bottom bar), ẩn nút đóng/menu nổi,
+    // không đổi màu window status bar (màn chính đang edge-to-edge).
+    embedded: Boolean = false,
+    // active = false: tab đang bị ẩn (WebView vẫn giữ trạng thái) → không nhận nút Back, không đổi status bar.
+    active: Boolean = true
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -86,8 +91,8 @@ fun WebManageScreen(
     // SideEffect to sync Android System Status Bar color dynamically with Web Background
     val window = (view.context as? Activity)?.window
     SideEffect {
-        if (window != null) {
-            window.statusBarColor = statusBarColor.toArgb()
+        if (window != null && active) {
+            if (!embedded) window.statusBarColor = statusBarColor.toArgb()
             val insetsController = WindowCompat.getInsetsController(window, view)
             insetsController.isAppearanceLightStatusBars = true
         }
@@ -95,7 +100,7 @@ fun WebManageScreen(
 
     val customUserAgent = "Mozilla/5.0 (Linux; Android 13; SM-G998B Build/TP1A.220624.014; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/115.0.5790.166 Mobile Safari/537.36 YadoVietApp/8.10.0 YadoVietTheme/light"
 
-    BackHandler(enabled = true) {
+    BackHandler(enabled = active) {
         if (webView?.canGoBack() == true) {
             webView?.goBack()
         } else {
@@ -232,14 +237,15 @@ fun WebManageScreen(
                 }
             },
             update = {
-                // Update if needed
+                // WebView vẽ trên lớp riêng: phải ẩn hẳn khi tab không hoạt động, nếu không sẽ đè lên tab khác
+                it.visibility = if (active) android.view.View.VISIBLE else android.view.View.GONE
             },
             modifier = Modifier.fillMaxSize()
         )
 
         // Asset HTML Loading Overlay Layer (Đồng bộ 100% Web engine WebView)
         AnimatedVisibility(
-            visible = isLoading && !hasError,
+            visible = active && isLoading && !hasError,
             enter = androidx.compose.animation.EnterTransition.None,
             exit = fadeOut(animationSpec = androidx.compose.animation.core.tween(durationMillis = 300))
         ) {
@@ -267,7 +273,7 @@ fun WebManageScreen(
         }
 
         // Floating Capsule Control Bar directly OVER the WebView (Top Right)
-        Box(
+        if (!embedded) Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(top = 12.dp, end = 14.dp)

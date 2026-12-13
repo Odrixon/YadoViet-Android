@@ -219,37 +219,48 @@ private fun HomeNavIcon(isSelected: Boolean, modifier: Modifier = Modifier.size(
             lineTo(12.74f * scale, 2.45f * scale)
             close()
         }
-        drawPath(path = path, color = color)
+        if (isSelected) {
+            drawPath(path = path, color = color)
+        } else {
+            drawPath(path = path, color = color, style = Stroke(width = 1.8f * scale, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
     }
 }
 
-// 2. Room Building Outline Icon
+// 2. Room Door Icon (cánh cửa phòng — khác hẳn icon ngôi nhà của Trang chủ)
 @Composable
 private fun RoomNavIcon(isSelected: Boolean, modifier: Modifier = Modifier.size(22.dp)) {
     Canvas(modifier = modifier) {
         val w = size.width
         val scale = w / 24f
         val color = if (isSelected) BrandPrimary else Color(0xFF94A3B8)
+        val outline = Stroke(width = 1.8f * scale, cap = StrokeCap.Round, join = StrokeJoin.Round)
 
-        val roof = Path().apply {
-            moveTo(3f * scale, 10.5f * scale)
-            lineTo(12f * scale, 3.5f * scale)
-            lineTo(21f * scale, 10.5f * scale)
-            lineTo(21f * scale, 20f * scale)
-            quadraticBezierTo(21f * scale, 21f * scale, 20f * scale, 21f * scale)
-            lineTo(4f * scale, 21f * scale)
-            quadraticBezierTo(3f * scale, 21f * scale, 3f * scale, 20f * scale)
-            close()
+        // Thân cửa
+        val doorTopLeft = Offset(6f * scale, 3f * scale)
+        val doorSize = Size(12f * scale, 18f * scale)
+        val doorRadius = CornerRadius(1.6f * scale)
+        if (isSelected) {
+            drawRoundRect(color = color, topLeft = doorTopLeft, size = doorSize, cornerRadius = doorRadius)
+        } else {
+            drawRoundRect(color = color, topLeft = doorTopLeft, size = doorSize, cornerRadius = doorRadius, style = outline)
         }
-        drawPath(path = roof, color = color, style = Stroke(width = 1.8f * scale, cap = StrokeCap.Round, join = StrokeJoin.Round))
 
-        val door = Path().apply {
-            moveTo(9.5f * scale, 21f * scale)
-            lineTo(9.5f * scale, 13.5f * scale)
-            lineTo(14.5f * scale, 13.5f * scale)
-            lineTo(14.5f * scale, 21f * scale)
-        }
-        drawPath(path = door, color = color, style = Stroke(width = 1.8f * scale, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        // Nền nhà
+        drawLine(
+            color = color,
+            start = Offset(3.5f * scale, 21f * scale),
+            end = Offset(20.5f * scale, 21f * scale),
+            strokeWidth = 1.8f * scale,
+            cap = StrokeCap.Round
+        )
+
+        // Tay nắm cửa
+        drawCircle(
+            color = if (isSelected) Color.White else color,
+            radius = 1.2f * scale,
+            center = Offset(14.5f * scale, 12.5f * scale)
+        )
     }
 }
 
@@ -277,11 +288,15 @@ private fun InvoiceNavIcon(isSelected: Boolean, modifier: Modifier = Modifier.si
             lineTo(8f * scale, 2f * scale)
             close()
         }
-        drawPath(path = receipt, color = color, style = Stroke(width = 1.8f * scale, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val outline = Stroke(width = 1.8f * scale, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        if (isSelected) drawPath(path = receipt, color = color)
+        drawPath(path = receipt, color = color, style = outline)
 
-        drawLine(color = color, start = Offset(8f * scale, 8f * scale), end = Offset(16f * scale, 8f * scale), strokeWidth = 1.8f * scale, cap = StrokeCap.Round)
-        drawLine(color = color, start = Offset(8f * scale, 12f * scale), end = Offset(16f * scale, 12f * scale), strokeWidth = 1.8f * scale, cap = StrokeCap.Round)
-        drawLine(color = color, start = Offset(8f * scale, 16f * scale), end = Offset(13f * scale, 16f * scale), strokeWidth = 1.8f * scale, cap = StrokeCap.Round)
+        // Dòng chữ: trắng trên nền tô đặc khi được chọn
+        val lineColor = if (isSelected) Color.White else color
+        drawLine(color = lineColor, start = Offset(8f * scale, 8f * scale), end = Offset(16f * scale, 8f * scale), strokeWidth = 1.8f * scale, cap = StrokeCap.Round)
+        drawLine(color = lineColor, start = Offset(8f * scale, 12f * scale), end = Offset(16f * scale, 12f * scale), strokeWidth = 1.8f * scale, cap = StrokeCap.Round)
+        drawLine(color = lineColor, start = Offset(8f * scale, 16f * scale), end = Offset(13f * scale, 16f * scale), strokeWidth = 1.8f * scale, cap = StrokeCap.Round)
     }
 }
 
@@ -293,13 +308,26 @@ private fun AccountNavIcon(isSelected: Boolean, modifier: Modifier = Modifier.si
         val scale = w / 24f
         val color = if (isSelected) BrandPrimary else Color(0xFF94A3B8)
 
-        drawCircle(color = color, radius = 4f * scale, center = Offset(12f * scale, 7.5f * scale), style = Stroke(width = 1.8f * scale))
-
-        val body = Path().apply {
-            moveTo(4.5f * scale, 20.5f * scale)
-            cubicTo(4.5f * scale, 16.9f * scale, 7.9f * scale, 14f * scale, 12f * scale, 14f * scale)
-            cubicTo(16.1f * scale, 14f * scale, 19.5f * scale, 16.9f * scale, 19.5f * scale, 20.5f * scale)
+        if (isSelected) {
+            drawCircle(color = color, radius = 4.6f * scale, center = Offset(12f * scale, 7.5f * scale))
+            val body = Path().apply {
+                moveTo(3.6f * scale, 20.2f * scale)
+                cubicTo(3.6f * scale, 16.3f * scale, 7.4f * scale, 13.3f * scale, 12f * scale, 13.3f * scale)
+                cubicTo(16.6f * scale, 13.3f * scale, 20.4f * scale, 16.3f * scale, 20.4f * scale, 20.2f * scale)
+                quadraticBezierTo(20.4f * scale, 21.2f * scale, 19.4f * scale, 21.2f * scale)
+                lineTo(4.6f * scale, 21.2f * scale)
+                quadraticBezierTo(3.6f * scale, 21.2f * scale, 3.6f * scale, 20.2f * scale)
+                close()
+            }
+            drawPath(path = body, color = color)
+        } else {
+            drawCircle(color = color, radius = 4f * scale, center = Offset(12f * scale, 7.5f * scale), style = Stroke(width = 1.8f * scale))
+            val body = Path().apply {
+                moveTo(4.5f * scale, 20.5f * scale)
+                cubicTo(4.5f * scale, 16.9f * scale, 7.9f * scale, 14f * scale, 12f * scale, 14f * scale)
+                cubicTo(16.1f * scale, 14f * scale, 19.5f * scale, 16.9f * scale, 19.5f * scale, 20.5f * scale)
+            }
+            drawPath(path = body, color = color, style = Stroke(width = 1.8f * scale, cap = StrokeCap.Round))
         }
-        drawPath(path = body, color = color, style = Stroke(width = 1.8f * scale, cap = StrokeCap.Round))
     }
 }

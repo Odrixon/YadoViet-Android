@@ -1,5 +1,6 @@
 package com.odrixon.yadoviet
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -13,7 +14,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         setContent {
-            YadoVietTheme {
+            YadoVietTheme(edgeToEdge = true) {
                 MainDashboardScreen(
                     onNavigateToBranch = {
                         startActivityNoAnimation<WebManageActivity> {
@@ -44,6 +45,13 @@ class MainActivity : ComponentActivity() {
                             putExtra("EXTRA_URL", url)
                             putExtra("EXTRA_TITLE", title)
                         }
+                    },
+                    onLogout = {
+                        startActivity(
+                            Intent(this, WelcomeActivity::class.java)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                        )
+                        finish()
                     }
                 )
             }

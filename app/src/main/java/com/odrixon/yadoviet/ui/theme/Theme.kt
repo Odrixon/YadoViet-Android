@@ -58,6 +58,8 @@ private val LightColorScheme = lightColorScheme(
 @Composable
 fun YadoVietTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    // true: nội dung vẽ tràn dưới status bar (trong suốt); màn hình tự quyết định màu icon status bar
+    edgeToEdge: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val view = LocalView.current
@@ -65,11 +67,17 @@ fun YadoVietTheme(
         SideEffect {
             val window = (view.context as? Activity)?.window
             if (window != null) {
-                // Set default status bar and navigation bar to white with dark icons
-                window.statusBarColor = android.graphics.Color.WHITE
-                window.navigationBarColor = android.graphics.Color.WHITE
                 val insetsController = WindowCompat.getInsetsController(window, view)
-                insetsController.isAppearanceLightStatusBars = true
+                if (edgeToEdge) {
+                    // Status bar trong suốt, nội dung vẽ phía sau
+                    WindowCompat.setDecorFitsSystemWindows(window, false)
+                    window.statusBarColor = android.graphics.Color.TRANSPARENT
+                } else {
+                    // Mặc định: status bar trắng, icon tối
+                    window.statusBarColor = android.graphics.Color.WHITE
+                    insetsController.isAppearanceLightStatusBars = true
+                }
+                window.navigationBarColor = android.graphics.Color.WHITE
                 insetsController.isAppearanceLightNavigationBars = true
             }
         }

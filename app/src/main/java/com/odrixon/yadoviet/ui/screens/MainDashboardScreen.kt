@@ -1,6 +1,21 @@
 package com.odrixon.yadoviet.ui.screens
 
 import android.widget.Toast
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.key
+import com.odrixon.yadoviet.ui.screens.tabs.ManageTab
+import android.app.Activity
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -69,11 +84,39 @@ fun MainDashboardScreen(
     onNavigateToInvoices: () -> Unit = {},
     onNavigateToProfile: () -> Unit = {},
     onNavigateToWeb: (String, String) -> Unit = { _, _ -> },
+    onLogout: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var isScanningQr by remember { mutableStateOf(false) }
+    // Tab web (Phòng, Hóa đơn) đã mở → giữ WebView sống khi chuyển tab để không phải tải lại
+    var visitedWebTabs by remember { mutableStateOf(emptySet<Int>()) }
+
+    // ===== Status bar: trong suốt + icon trắng khi ở đầu trang, nền trắng + icon tối khi cuộn qua banner =====
+    val scrollState = rememberScrollState()
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val bannerHeight = 180.dp + statusBarHeight
+    val collapseThresholdPx = with(density) { (bannerHeight - statusBarHeight).toPx() }
+    val isStatusBarSolid by remember(collapseThresholdPx) {
+        derivedStateOf { scrollState.value >= collapseThresholdPx }
+    }
+    val statusBarBackground by animateColorAsState(
+        targetValue = if (isStatusBarSolid) Color.White else Color.White.copy(alpha = 0f),
+        label = "statusBarBackground"
+    )
+    // Tab Trang chủ: theo vị trí cuộn. Các tab khác có header xanh → luôn icon trắng.
+    LaunchedEffect(isStatusBarSolid, isScanningQr, selectedTab) {
+        if (isScanningQr) return@LaunchedEffect
+        val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
+        WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = when (selectedTab) {
+            0 -> isStatusBarSolid      // Trang chủ: theo vị trí cuộn
+            3 -> false                 // Quản lý: header xanh → icon trắng
+            else -> true               // Tab web: header trắng → icon tối
+        }
+    }
 
     if (isScanningQr) {
         QrScannerScreen(
@@ -94,12 +137,9 @@ fun MainDashboardScreen(
                 MainBottomNavigation(
                     selectedTab = selectedTab,
                     onTabSelected = { tabIndex ->
+                        // Chuyển tab tại chỗ, bottom bar luôn hiển thị (không mở WebView)
                         selectedTab = tabIndex
-                        when (tabIndex) {
-                            1 -> onNavigateToRooms()
-                            2 -> onNavigateToInvoices()
-                            3 -> onNavigateToProfile()
-                        }
+                        if (tabIndex in WEB_TABS) visitedWebTabs = visitedWebTabs + tabIndex
                     },
                     onQrClick = {
                         isScanningQr = true
@@ -108,18 +148,31 @@ fun MainDashboardScreen(
             },
             modifier = modifier.fillMaxSize()
         ) { innerPadding ->
+          val tabContentPadding = PaddingValues(bottom = innerPadding.calculateBottomPadding())
+         Box(modifier = Modifier.fillMaxSize()) {
+          when (selectedTab) {
+            in WEB_TABS -> Unit // hiển thị bởi WebView nhúng bên dưới
+            3 -> ManageTab(
+                contentPadding = tabContentPadding,
+                onItemClick = { item ->
+                    val path = item.path
+                    if (path == null) onLogout() else onNavigateToWeb("http://localhost:3000$path", item.label)
+                }
+            )
+            else -> {
+          Box(modifier = Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color(0xFFF8FAFC))
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(scrollState)
                     .padding(bottom = innerPadding.calculateBottomPadding())
             ) {
-            // ==================== 1. TOP BANNER WALLPAPER ====================
+            // ==================== 1. TOP BANNER WALLPAPER (tràn dưới status bar) ====================
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(180.dp)
+                    .height(bannerHeight)
                     .background(Color(0xFF0F172A))
             ) {
                 Image(
@@ -127,6 +180,17 @@ fun MainDashboardScreen(
                     contentDescription = "Header Wallpaper",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
+                )
+                // Lớp tối nhẹ phía trên để icon trắng của status bar luôn dễ đọc trên ảnh sáng
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(statusBarHeight + 28.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Black.copy(alpha = 0.35f), Color.Transparent)
+                            )
+                        )
                 )
             }
 
@@ -275,6 +339,37 @@ fun MainDashboardScreen(
                 Spacer(modifier = Modifier.height(18.dp))
             }
             }
+
+            // Nền status bar: trong suốt ở đầu trang, chuyển trắng khi cuộn xuống
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsTopHeight(WindowInsets.statusBars)
+                    .background(statusBarBackground)
+            )
+          }
+            }
+          }
+
+          // ===== Tab Phòng / Hóa đơn: WebView nhúng, bottom bar vẫn hiển thị =====
+          WEB_TABS.forEach { (tab, page) ->
+              if (tab in visitedWebTabs) key(tab) {
+                  val active = selectedTab == tab
+                  WebManageScreen(
+                      initialUrl = page.first,
+                      title = page.second,
+                      onCloseClick = { selectedTab = 0 }, // Back ở trang đầu → về Trang chủ
+                      embedded = true,
+                      active = active,
+                      modifier = if (active) {
+                          Modifier.padding(bottom = innerPadding.calculateBottomPadding())
+                      } else {
+                          Modifier.size(0.dp) // ẩn nhưng giữ trạng thái WebView
+                      }
+                  )
+              }
+          }
+         }
         }
     }
 }
@@ -751,3 +846,9 @@ private fun InvoicesDueCard(
         }
     }
 }
+
+/** Tab hiển thị trang web quản lý: index tab → (URL, tiêu đề). */
+private val WEB_TABS = mapOf(
+    1 to ("http://localhost:3000/manage/room" to "Quản lý phòng"),
+    2 to ("http://localhost:3000/manage/invoice" to "Hóa đơn"),
+)
