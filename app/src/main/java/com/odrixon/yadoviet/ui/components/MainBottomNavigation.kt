@@ -36,6 +36,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.odrixon.yadoviet.ui.theme.BrandPrimary
 
+/** Phần trong suốt phía trên thanh trắng để nút QR nhô lên; nội dung có thể vẽ xuống dưới vùng này. */
+val BottomNavQrOverhang = 22.dp
+
 @Composable
 fun MainBottomNavigation(
     selectedTab: Int,
@@ -47,7 +50,7 @@ fun MainBottomNavigation(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 22.dp) // Leave space for protruding central QR button
+            .padding(top = BottomNavQrOverhang) // Leave space for protruding central QR button
     ) {
         // Bottom White Navigation Bar
         Box(

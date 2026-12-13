@@ -138,6 +138,7 @@ object AuthRepository {
     }
 
     private fun clearLocal() {
+        BranchRepository.clear()
         accessToken = null
         currentUser = null
         prefs().edit().remove(KEY_USER).remove(KEY_REMEMBER).apply()

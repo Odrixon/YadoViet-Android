@@ -4,6 +4,13 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.odrixon.yadoviet.ui.screens.tabs.ManageTab
+import com.odrixon.yadoviet.ui.components.BlueTabHeader
+import com.odrixon.yadoviet.ui.components.dashboard.RevenueCard
+import com.odrixon.yadoviet.ui.components.dashboard.BranchSelector
+import com.odrixon.yadoviet.data.BranchRepository
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import android.app.Activity
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.WindowInsets
@@ -67,6 +74,7 @@ import com.odrixon.yadoviet.ui.components.BankAccountDualIcon
 import com.odrixon.yadoviet.ui.components.BranchDualIcon
 import com.odrixon.yadoviet.ui.components.ContractDualIcon
 import com.odrixon.yadoviet.ui.components.MainBottomNavigation
+import com.odrixon.yadoviet.ui.components.BottomNavQrOverhang
 import com.odrixon.yadoviet.ui.components.MoreDualIcon
 import com.odrixon.yadoviet.ui.components.ReportsDualIcon
 import com.odrixon.yadoviet.ui.components.TenantsDualIcon
@@ -89,6 +97,13 @@ fun MainDashboardScreen(
     val context = LocalContext.current
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var isScanningQr by remember { mutableStateOf(false) }
+
+    // Chi nhánh: tải từ API khi vào màn chính; lựa chọn đồng bộ sang các trang web
+    val scope = rememberCoroutineScope()
+    val branches by BranchRepository.branches.collectAsState()
+    val selectedBranch by BranchRepository.selected.collectAsState()
+    val branchLoadState by BranchRepository.loadState.collectAsState()
+    LaunchedEffect(Unit) { BranchRepository.load() }
     // Một WebView duy nhất dùng chung cho các tab web (Phòng, Hóa đơn): đổi tab = nạp URL khác.
     // Lưu tab web gần nhất để WebView tiếp tục hiển thị đúng trang khi bị ẩn ở tab native.
     var lastWebTab by remember { mutableStateOf<Int?>(null) }
@@ -109,12 +124,11 @@ fun MainDashboardScreen(
     )
     // Tab Trang chủ: theo vị trí cuộn. Các tab khác có header xanh → luôn icon trắng.
     LaunchedEffect(isStatusBarSolid, isScanningQr, selectedTab) {
-        // Tab web: WebManageScreen tự chọn màu icon theo màu header của trang
-        if (isScanningQr || selectedTab in WEB_TABS) return@LaunchedEffect
+        if (isScanningQr) return@LaunchedEffect
         val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
         WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = when (selectedTab) {
             0 -> isStatusBarSolid      // Trang chủ: theo vị trí cuộn
-            else -> false              // Quản lý: header xanh → icon trắng
+            else -> false              // Phòng, Hóa đơn, Quản lý: header native xanh → icon trắng
         }
     }
 
@@ -276,11 +290,24 @@ fun MainDashboardScreen(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 // ==================== 3. REVENUE CARD ====================
+                val currentMonth = remember { java.util.Calendar.getInstance().get(java.util.Calendar.MONTH) + 1 }
+                // TODO: lấy doanh thu, % tăng trưởng và cơ sở đang chọn từ API
                 RevenueCard(
+                    month = currentMonth,
                     revenue = "32.890.000",
-                    growth = "+12%",
+                    growthPercent = 12,
                     onClick = {
-                        Toast.makeText(context, "Chi tiết doanh thu tháng 4", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Chi tiết doanh thu tháng $currentMonth", Toast.LENGTH_SHORT).show()
+                    },
+                    branchSelector = {
+                        BranchSelector(
+                            branches = branches,
+                            selected = selectedBranch,
+                            loadState = branchLoadState,
+                            onSelect = { BranchRepository.select(it) },
+                            onRetry = { scope.launch { BranchRepository.load() } },
+                            onManageBranches = onNavigateToBranch
+                        )
                     }
                 )
 
@@ -290,7 +317,6 @@ fun MainDashboardScreen(
                 QuickActionsGrid(
                     onActionClick = { actionName ->
                         when (actionName) {
-                            "Chi nhánh" -> onNavigateToBranch()
                             "Hợp đồng" -> onNavigateToWeb("http://localhost:3000/manage/contract", "Hợp đồng")
                             "Tài khoản" -> onNavigateToWeb("http://localhost:3000/manage/bank", "Tài khoản")
                             "Điện nước" -> onNavigateToWeb("http://localhost:3000/manage/utility", "Điện nước")
@@ -343,18 +369,27 @@ fun MainDashboardScreen(
           lastWebTab?.let { webTab ->
               val page = WEB_TABS.getValue(webTab)
               val active = selectedTab in WEB_TABS && !isScanningQr
-              WebManageScreen(
-                  initialUrl = page.first, // đổi URL → cùng WebView nạp trang mới
-                  title = page.second,
-                  onCloseClick = { selectedTab = 0 }, // Back ở trang đầu → về Trang chủ
-                  embedded = true,
-                  active = active,
+              Column(
                   modifier = if (active) {
-                      Modifier.padding(bottom = innerPadding.calculateBottomPadding())
+                      // WebView kéo xuống sát thanh trắng (nút QR nổi đè lên) → cảm giác full màn hình
+                      Modifier.fillMaxSize().padding(
+                          bottom = (innerPadding.calculateBottomPadding() - BottomNavQrOverhang).coerceAtLeast(0.dp)
+                      )
                   } else {
                       Modifier.size(0.dp) // ẩn nhưng giữ WebView (không tạo lại)
                   }
-              )
+              ) {
+                  // Header native (web ẩn header của nó khi nằm trong tab app)
+                  if (active) BlueTabHeader(title = page.second)
+                  WebManageScreen(
+                      initialUrl = page.first, // đổi URL → cùng WebView nạp trang mới
+                      title = page.second,
+                      onCloseClick = { selectedTab = 0 }, // Back ở trang đầu → về Trang chủ
+                      embedded = true,
+                      active = active,
+                      modifier = Modifier.weight(1f)
+                  )
+              }
           }
          }
         }
@@ -388,199 +423,11 @@ fun MainDashboardScreen(
 }
 
 @Composable
-private fun RevenueCard(
-    revenue: String,
-    growth: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        Color(0xFF001A5E),
-                        Color(0xFF032C95),
-                        Color(0xFF0F3CB3)
-                    )
-                )
-            )
-            .border(1.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(14.dp))
-            .shadow(
-                elevation = 8.dp,
-                shape = RoundedCornerShape(14.dp),
-                ambientColor = Color(0xFF032C95).copy(alpha = 0.35f),
-                spotColor = Color(0xFF032C95).copy(alpha = 0.45f)
-            )
-            .clickable { onClick() }
-            .padding(18.dp)
-    ) {
-        // Futuristic Graphic Curves & Data Node Canvas in the background
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth(0.55f)
-                .height(100.dp)
-                .align(Alignment.BottomEnd)
-        ) {
-            val w = size.width
-            val h = size.height
-
-            // Glowing mesh area
-            val areaPath = Path().apply {
-                moveTo(0f, h * 0.9f)
-                cubicTo(w * 0.3f, h * 0.9f, w * 0.5f, h * 0.45f, w * 0.7f, h * 0.55f)
-                cubicTo(w * 0.85f, h * 0.6f, w * 0.9f, h * 0.2f, w, h * 0.1f)
-                lineTo(w, h)
-                lineTo(0f, h)
-                close()
-            }
-            drawPath(
-                path = areaPath,
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFF00E676).copy(alpha = 0.28f),
-                        Color(0xFF38BDF8).copy(alpha = 0.10f),
-                        Color.Transparent
-                    )
-                )
-            )
-
-            // Main glowing line
-            val linePath = Path().apply {
-                moveTo(0f, h * 0.9f)
-                cubicTo(w * 0.3f, h * 0.9f, w * 0.5f, h * 0.45f, w * 0.7f, h * 0.55f)
-                cubicTo(w * 0.85f, h * 0.6f, w * 0.9f, h * 0.2f, w, h * 0.1f)
-            }
-            drawPath(
-                path = linePath,
-                brush = Brush.horizontalGradient(
-                    colors = listOf(
-                        Color(0xFF38BDF8).copy(alpha = 0.3f),
-                        Color(0xFF67E8F9),
-                        Color(0xFF00E676)
-                    )
-                ),
-                style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
-            )
-
-            // Peak Node
-            drawCircle(
-                color = Color(0xFF00E676).copy(alpha = 0.3f),
-                radius = 6.dp.toPx(),
-                center = Offset(w, h * 0.1f)
-            )
-            drawCircle(
-                color = Color(0xFF00E676),
-                radius = 3.dp.toPx(),
-                center = Offset(w, h * 0.1f)
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top
-        ) {
-            Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "Doanh thu tháng 4",
-                        color = Color(0xFFBFDBFE),
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF00E676))
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        text = revenue,
-                        color = Color.White,
-                        fontSize = 28.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = (-0.5).sp
-                    )
-                    Text(
-                        text = "đ",
-                        color = Color.White,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(bottom = 2.dp, start = 2.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(16.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF00B14F)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_arrow_back),
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier
-                                .size(9.dp)
-                                .offset(y = (-1).dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = growth,
-                        color = Color(0xFF00E676),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "so với tháng trước",
-                        color = Color.White.copy(alpha = 0.85f),
-                        fontSize = 12.sp
-                    )
-                }
-            }
-
-            // Glassmorphism arrow button
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.12f))
-                    .border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_chevron_right),
-                    contentDescription = "Details",
-                    tint = Color.White,
-                    modifier = Modifier.size(14.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun QuickActionsGrid(
     onActionClick: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val items = listOf<Pair<String, @Composable () -> Unit>>(
-        "Chi nhánh" to { BranchDualIcon(modifier = Modifier.size(24.dp)) },
         "Hợp đồng" to { ContractDualIcon(modifier = Modifier.size(24.dp)) },
         "Tài khoản" to { BankAccountDualIcon(modifier = Modifier.size(24.dp)) },
         "Điện nước" to { UtilityDualIcon(modifier = Modifier.size(24.dp)) },
@@ -591,15 +438,14 @@ private fun QuickActionsGrid(
     )
 
     Column(modifier = modifier.fillMaxWidth()) {
-        for (rowIndex in 0..1) {
+        for (rowItems in items.chunked(4)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                for (colIndex in 0..3) {
-                    val item = items[rowIndex * 4 + colIndex]
+                for (item in rowItems) {
                     val isOther = item.first == "Khác"
                     Column(
                         modifier = Modifier
@@ -632,6 +478,8 @@ private fun QuickActionsGrid(
                         )
                     }
                 }
+                // Hàng cuối thiếu ô → chừa chỗ trống để các ô giữ đúng cột
+                repeat(4 - rowItems.size) { Spacer(modifier = Modifier.weight(1f)) }
             }
         }
     }
@@ -862,6 +710,6 @@ private fun InvoicesDueCard(
 
 /** Tab hiển thị trang web quản lý: index tab → (URL, tiêu đề). */
 private val WEB_TABS = mapOf(
-    1 to ("http://localhost:3000/manage/room" to "Quản lý phòng"),
+    1 to ("http://localhost:3000/manage/room" to "Quản lý Phòng trọ"),
     2 to ("http://localhost:3000/manage/invoice" to "Hóa đơn"),
 )

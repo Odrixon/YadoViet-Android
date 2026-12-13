@@ -91,6 +91,14 @@ fun WebManageScreen(
     val latestUrl by rememberUpdatedState(initialUrl)
     // Khi đổi sang trang của tab khác: xóa lịch sử sau khi tải xong để nút Back không quay về trang tab cũ
     var clearHistoryOnLoad by remember { mutableStateOf(false) }
+    // Đổi chi nhánh bên native (dropdown thẻ doanh thu) → cập nhật ngay trang web đang mở
+    LaunchedEffect(webView) {
+        val wv = webView ?: return@LaunchedEffect
+        com.odrixon.yadoviet.data.BranchRepository.selected.collect {
+            com.odrixon.yadoviet.data.BranchRepository.webSyncScript()?.let { js -> wv.evaluateJavascript(js, null) }
+        }
+    }
+
     LaunchedEffect(initialUrl) {
         val wv = webView ?: return@LaunchedEffect // lần đầu: factory tự loadUrl
         if (wv.url == initialUrl) return@LaunchedEffect
@@ -133,7 +141,8 @@ fun WebManageScreen(
     // SideEffect to sync Android System Status Bar color dynamically with Web Background
     val window = (view.context as? Activity)?.window
     SideEffect {
-        if (window != null && active) {
+        // Nhúng trong tab: status bar do header native phía trên quyết định
+        if (window != null && active && !embedded) {
             if (!embedded) window.statusBarColor = statusBarColor.toArgb()
             val insetsController = WindowCompat.getInsetsController(window, view)
             // Icon tối trên nền sáng, icon trắng trên nền đậm (vd header xanh #032C95)
@@ -156,8 +165,8 @@ fun WebManageScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(statusBarColor)
-            .statusBarsPadding()
+            .background(if (embedded) Color.White else statusBarColor)
+            .then(if (embedded) Modifier else Modifier.statusBarsPadding())
     ) {
         // Main Fullscreen WebView
         AndroidView(
@@ -197,6 +206,8 @@ fun WebManageScreen(
                             post {
                                 if (state == "web_ready" || state == "loading_finish") {
                                     isLoading = false
+                                    // Trang web vừa sẵn sàng → áp chi nhánh đang chọn bên native
+                                    com.odrixon.yadoviet.data.BranchRepository.webSyncScript()?.let { evaluateJavascript(it, null) }
                                 } else if (state == "loading_start") {
                                     isLoading = true
                                 }
