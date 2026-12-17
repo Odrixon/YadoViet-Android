@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -47,6 +48,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
@@ -57,10 +59,12 @@ import com.odrixon.yadoviet.data.AuthRepository
 import kotlinx.coroutines.launch
 import java.text.Normalizer
 import com.odrixon.yadoviet.ui.components.AppTextField
+import com.odrixon.yadoviet.ui.components.GoogleLoginButton
 import com.odrixon.yadoviet.ui.components.PrimaryPillButton
 import com.odrixon.yadoviet.ui.theme.AppBackground
 import com.odrixon.yadoviet.ui.theme.BrandAccent
 import com.odrixon.yadoviet.ui.theme.BrandPrimary
+import com.odrixon.yadoviet.ui.theme.DividerColor
 import com.odrixon.yadoviet.ui.theme.InputBorder
 import com.odrixon.yadoviet.ui.theme.TextMuted
 import com.odrixon.yadoviet.ui.theme.TextPrimary
@@ -90,6 +94,8 @@ fun RegisterScreen(
     onLoginClick: () -> Unit,
     onRegisterSuccess: () -> Unit,
     modifier: Modifier = Modifier,
+    // Tiếp tục với Google: dùng chung luồng Google của màn Đăng nhập
+    onGoogleClick: () -> Unit = {},
     // Có giá trị → mở thẳng bước 3 (nhập mã xác minh email)
     initialPending: PendingVerification? = null
 ) {
@@ -137,19 +143,27 @@ fun RegisterScreen(
         }
     }
 
+    // Bước 1: thông tin đăng nhập (họ tên, email, mật khẩu)
     fun validateStep1(): String? = when {
-        hostelName.trim().length < 2 -> "Tên nhà trọ phải chứa ít nhất 2 ký tự"
-        subdomain.isEmpty() -> "Đường dẫn truy cập không được để trống"
-        !Regex("^[a-z0-9-]+$").matches(subdomain) -> "Đường dẫn chỉ gồm chữ không dấu, số và dấu gạch ngang"
         managerName.trim().length < 2 -> "Họ và tên phải chứa ít nhất 2 ký tự"
         email.isBlank() -> "Email không được để trống"
         !EMAIL_REGEX.matches(email.trim()) -> "Email không đúng định dạng"
+        password.length < 6 -> "Mật khẩu phải chứa ít nhất 6 ký tự"
+        password != confirmPassword -> "Mật khẩu xác nhận không trùng khớp"
         else -> null
     }
 
+    // Bước 2: thông tin nhà trọ → gửi đăng ký
     fun submitRegistration() {
-        if (password.length < 6) { errorMessage = "Mật khẩu phải chứa ít nhất 6 ký tự"; return }
-        if (password != confirmPassword) { errorMessage = "Mật khẩu xác nhận không trùng khớp"; return }
+        errorMessage = when {
+            hostelName.trim().length < 2 -> "Tên nhà trọ phải chứa ít nhất 2 ký tự"
+            subdomain.isEmpty() -> "Đường dẫn truy cập không được để trống"
+            !Regex("^[a-z0-9-]+$").matches(subdomain) -> "Đường dẫn chỉ gồm chữ không dấu, số và dấu gạch ngang"
+            // Mật khẩu có thể đã bị xóa (sau khi gửi mã rồi quay lại) → về bước 1 nhập lại
+            password.length < 6 -> "Vui lòng nhập lại mật khẩu ở bước trước"
+            else -> null
+        }
+        if (errorMessage != null) return
         runAction {
             val address = email.trim()
             val result = AuthRepository.register(address, password, subdomain, managerName, hostelName)
@@ -194,7 +208,7 @@ fun RegisterScreen(
                 .padding(horizontal = 24.dp)
                 .padding(top = 16.dp, bottom = 24.dp)
         ) {
-            // Top Navigation & Step Indicator
+            // Thanh trên: nút quay lại + bước hiện tại (chữ xám, không badge)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -209,189 +223,59 @@ fun RegisterScreen(
                             else -> onBackClick()
                         }
                     },
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
+                    modifier = Modifier.size(40.dp).clip(CircleShape)
                 ) {
                     Icon(
                         painter = painterResource(id = R.drawable.ic_arrow_back),
                         contentDescription = "Quay lại",
                         tint = TextPrimary,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                 }
-
-                // Step Indicator Badge
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Color(0xFFEFF6FF))
-                        .border(1.dp, Color(0xFFDBEAFE), CircleShape)
-                        .padding(horizontal = 12.dp, vertical = 5.dp)
-                ) {
-                    Text(
-                        text = "BƯỚC $currentStep/3",
-                        color = BrandPrimary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.5.sp
-                    )
-                }
+                Text(text = "Bước $currentStep/3", color = TextMuted, fontSize = 13.sp)
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Brand Logo Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.app_icon),
-                    contentDescription = "YadoViet Logo",
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Row(verticalAlignment = Alignment.Top) {
-                    Text(
-                        text = "YadoViet",
-                        color = BrandPrimary,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = (-0.5).sp
-                    )
-                    Text(
-                        text = "®",
-                        color = BrandAccent,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(start = 2.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(32.dp))
 
             if (currentStep == 1) {
-                // ==================== STEP 1: THÔNG TIN NHÀ TRỌ & CÁ NHÂN ====================
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "Thông tin nhà trọ & cá nhân",
-                        color = TextPrimary,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = (-0.5).sp
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Điền thông tin cơ bản để bắt đầu khởi tạo hệ thống",
-                        color = TextSecondary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
+                // ==================== STEP 1: THÔNG TIN ĐĂNG NHẬP ====================
+                RegisterHeading("Tạo tài khoản", "Email dùng để đăng nhập và nhận mã xác minh.")
 
-                Spacer(modifier = Modifier.height(16.dp))
+                AppTextField(
+                    value = managerName,
+                    onValueChange = { managerName = it; errorMessage = null },
+                    placeholder = "Họ tên người quản lý"
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                AppTextField(
+                    value = email,
+                    onValueChange = { email = it.trim(); errorMessage = null },
+                    placeholder = "Email (dùng để đăng nhập)",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                AppTextField(
+                    value = password,
+                    onValueChange = { password = it; errorMessage = null },
+                    placeholder = "Mật khẩu (tối thiểu 6 ký tự)",
+                    visualTransformation = if (isPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    trailingIcon = { PasswordToggle(isPasswordVisible) { isPasswordVisible = !isPasswordVisible } }
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                AppTextField(
+                    value = confirmPassword,
+                    onValueChange = { confirmPassword = it; errorMessage = null },
+                    placeholder = "Nhập lại mật khẩu",
+                    visualTransformation = if (isConfirmPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    trailingIcon = { PasswordToggle(isConfirmPasswordVisible) { isConfirmPasswordVisible = !isConfirmPasswordVisible } }
+                )
 
-                // Tên nhà trọ / Tòa nhà
-                Column {
-                    Text(
-                        text = "Tên nhà trọ / Tòa nhà",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary,
-                        modifier = Modifier.padding(bottom = 6.dp)
-                    )
-                    AppTextField(
-                        value = hostelName,
-                        onValueChange = {
-                            hostelName = it
-                            errorMessage = null
-                            if (!subdomainCustomized) subdomain = toDomainSlug(it)
-                        },
-                        placeholder = "Ví dụ: Căn hộ Anh Bình Cần Thơ",
-                        leadingIcon = painterResource(id = R.drawable.ic_apartment)
-                    )
-                }
 
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // Đường dẫn truy cập (Subdomain)
-                Column {
-                    Text(
-                        text = "Đường dẫn truy cập",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary,
-                        modifier = Modifier.padding(bottom = 6.dp)
-                    )
-                    AppTextField(
-                        value = subdomain,
-                        onValueChange = {
-                            subdomainCustomized = true
-                            subdomain = toDomainSlug(it)
-                            errorMessage = null
-                        },
-                        placeholder = "anhbinhcantho",
-                        leadingIcon = painterResource(id = R.drawable.ic_apartment),
-                        trailingIcon = {
-                            Text(
-                                text = ".yadoviet.io.vn",
-                                color = TextSecondary,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // Họ & tên người quản lý
-                Column {
-                    Text(
-                        text = "Họ & tên người quản lý",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary,
-                        modifier = Modifier.padding(bottom = 6.dp)
-                    )
-                    AppTextField(
-                        value = managerName,
-                        onValueChange = { managerName = it; errorMessage = null },
-                        placeholder = "Họ và tên",
-                        leadingIcon = painterResource(id = R.drawable.ic_person_add)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // Email (dùng để đăng nhập và nhận mã xác minh)
-                Column {
-                    Text(
-                        text = "Email",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary,
-                        modifier = Modifier.padding(bottom = 6.dp)
-                    )
-                    AppTextField(
-                        value = email,
-                        onValueChange = { email = it.trim(); errorMessage = null },
-                        placeholder = "chutro@gmail.com",
-                        leadingIcon = painterResource(id = R.drawable.ic_mail),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(18.dp))
-
+                Spacer(modifier = Modifier.height(24.dp))
                 errorMessage?.let { RegisterError(it) }
 
-                // Nút Tiếp tục
                 PrimaryPillButton(
                     text = "Tiếp tục",
                     onClick = {
@@ -400,6 +284,19 @@ fun RegisterScreen(
                         currentStep = 2
                     }
                 )
+                Spacer(modifier = Modifier.height(16.dp))
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    HorizontalDivider(modifier = Modifier.weight(1f), thickness = 1.dp, color = DividerColor)
+                    Text(
+                        text = "hoặc",
+                        color = TextMuted,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
+                    HorizontalDivider(modifier = Modifier.weight(1f), thickness = 1.dp, color = DividerColor)
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                GoogleLoginButton(onClick = onGoogleClick, text = "Tiếp tục với Google")
 
             } else if (currentStep == 3 && pending != null) {
                 // ==================== STEP 3: XÁC MINH EMAIL ====================
@@ -426,183 +323,79 @@ fun RegisterScreen(
                     onRestart = { restartSignup() }
                 )
             } else {
-                // ==================== STEP 2: THIẾT LẬP MẬT KHẨU BẢO MẬT ====================
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "Thiết lập mật khẩu bảo mật",
-                        color = TextPrimary,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = (-0.5).sp
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Tạo mật khẩu an toàn để truy cập vào hệ thống quản lý",
-                        color = TextSecondary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
+                // ==================== STEP 2: THÔNG TIN NHÀ TRỌ ====================
+                RegisterHeading("Thông tin nhà trọ", "Đặt tên và đường dẫn truy cập cho nhà trọ của bạn.")
 
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Thông tin khởi tạo Card (Summary box)
-                Box(
+                // Tóm tắt thông tin bước 1: họ tên + email (khối viền mảnh, có nút Sửa)
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFFEFF6FF).copy(alpha = 0.8f))
-                        .border(1.dp, Color(0xFFDBEAFE), RoundedCornerShape(14.dp))
-                        .padding(14.dp)
+                        .border(1.dp, InputBorder, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "THÔNG TIN KHỞI TẠO:",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = BrandPrimary
-                            )
-                            Text(
-                                text = "Sửa",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF2563EB),
-                                modifier = Modifier.clickable(enabled = !busy) { errorMessage = null; currentStep = 1 }
-                            )
-                        }
-
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "• Tên nhà trọ: $hostelName",
-                            fontSize = 12.5.sp,
+                            text = managerName,
+                            color = TextPrimary,
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.Medium,
-                            color = TextPrimary
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "• Domain: $subdomain.yadoviet.io.vn",
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = BrandPrimary
-                        )
-                        Text(
-                            text = "• Người quản lý: $managerName ($email)",
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = TextPrimary
+                            text = email,
+                            color = TextSecondary,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = "Sửa",
+                        color = BrandPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.clickable(enabled = !busy) { errorMessage = null; currentStep = 1 }
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
+                AppTextField(
+                    value = hostelName,
+                    onValueChange = {
+                        hostelName = it
+                        errorMessage = null
+                        if (!subdomainCustomized) subdomain = toDomainSlug(it)
+                    },
+                    placeholder = "Tên nhà trọ / tòa nhà"
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                AppTextField(
+                    value = subdomain,
+                    onValueChange = {
+                        subdomainCustomized = true
+                        subdomain = toDomainSlug(it)
+                        errorMessage = null
+                    },
+                    placeholder = "Đường dẫn truy cập",
+                    trailingIcon = {
+                        Text(text = ".yadoviet.io.vn", color = TextSecondary, fontSize = 14.sp)
+                    }
+                )
 
-                // Mật khẩu
-                Column {
-                    Text(
-                        text = "Mật khẩu truy cập",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary,
-                        modifier = Modifier.padding(bottom = 6.dp)
-                    )
-                    AppTextField(
-                        value = password,
-                        onValueChange = { password = it; errorMessage = null },
-                        placeholder = "Nhập mật khẩu (tối thiểu 6 ký tự)",
-                        leadingIcon = painterResource(id = R.drawable.ic_lock),
-                        visualTransformation = if (isPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        trailingIcon = {
-                            IconButton(
-                                onClick = { isPasswordVisible = !isPasswordVisible },
-                                modifier = Modifier.size(24.dp)
-                            ) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_visibility),
-                                    contentDescription = null,
-                                    tint = if (isPasswordVisible) BrandPrimary else TextMuted,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    )
-                }
 
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // Xác nhận mật khẩu
-                Column {
-                    Text(
-                        text = "Xác nhận mật khẩu",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = TextPrimary,
-                        modifier = Modifier.padding(bottom = 6.dp)
-                    )
-                    AppTextField(
-                        value = confirmPassword,
-                        onValueChange = { confirmPassword = it; errorMessage = null },
-                        placeholder = "Nhập lại mật khẩu",
-                        leadingIcon = painterResource(id = R.drawable.ic_shield),
-                        visualTransformation = if (isConfirmPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        trailingIcon = {
-                            IconButton(
-                                onClick = { isConfirmPasswordVisible = !isConfirmPasswordVisible },
-                                modifier = Modifier.size(24.dp)
-                            ) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_visibility),
-                                    contentDescription = null,
-                                    tint = if (isConfirmPasswordVisible) BrandPrimary else TextMuted,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(18.dp))
-
+                Spacer(modifier = Modifier.height(24.dp))
                 errorMessage?.let { RegisterError(it) }
 
-                // Nút: Quay lại & Hoàn tất đăng ký
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedButton(
-                        onClick = { errorMessage = null; currentStep = 1 },
-                        enabled = !busy,
-                        shape = CircleShape,
-                        border = BorderStroke(1.dp, InputBorder),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = Color.White,
-                            contentColor = TextPrimary
-                        ),
-                        modifier = Modifier
-                            .weight(0.35f)
-                            .height(50.dp)
-                    ) {
-                        Text(
-                            text = "Quay lại",
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    PrimaryPillButton(
-                        text = if (busy) "Đang gửi mã..." else "Hoàn tất đăng ký",
-                        enabled = !busy,
-                        trailingIcon = if (busy) null else painterResource(id = R.drawable.ic_arrow_forward),
-                        onClick = { submitRegistration() },
-                        modifier = Modifier.weight(0.65f)
-                    )
-                }
+                PrimaryPillButton(
+                    text = if (busy) "Đang gửi mã..." else "Tạo tài khoản",
+                    enabled = !busy,
+                    onClick = { submitRegistration() }
+                )
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -630,6 +423,42 @@ fun RegisterScreen(
 
             Spacer(modifier = Modifier.height(30.dp))
         }
+    }
+}
+
+/** Tiêu đề lớn + mô tả ngắn của mỗi bước. */
+@Composable
+internal fun RegisterHeading(title: String, subtitle: String) {
+    Text(
+        text = title,
+        color = TextPrimary,
+        fontSize = 26.sp,
+        lineHeight = 32.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = (-0.4).sp
+    )
+    Spacer(modifier = Modifier.height(6.dp))
+    Text(text = subtitle, color = TextSecondary, fontSize = 14.sp, lineHeight = 20.sp)
+    Spacer(modifier = Modifier.height(24.dp))
+}
+
+/** Nút ẩn/hiện mật khẩu: ô vuông bo góc nền xám nhạt. */
+@Composable
+internal fun PasswordToggle(visible: Boolean, onToggle: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(32.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color(0xFFF1F5F9))
+            .clickable { onToggle() },
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            painter = painterResource(id = R.drawable.ic_visibility),
+            contentDescription = if (visible) "Ẩn mật khẩu" else "Hiện mật khẩu",
+            tint = if (visible) BrandPrimary else TextSecondary,
+            modifier = Modifier.size(18.dp)
+        )
     }
 }
 

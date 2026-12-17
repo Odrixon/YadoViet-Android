@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
@@ -172,7 +173,10 @@ fun WebManageScreen(
     }
 
     BackHandler(enabled = active) {
-        if (webView?.canGoBack() == true) {
+        // Đang ở trang offline: lịch sử chỉ còn trang tải lỗi (goBack lại hiện offline) → thoát luôn
+        if (hasError) {
+            if (!mustCreateBranch) onCloseClick()
+        } else if (webView?.canGoBack() == true) {
             webView?.goBack()
         } else if (!mustCreateBranch) {
             onCloseClick()
@@ -184,6 +188,8 @@ fun WebManageScreen(
             .fillMaxSize()
             .background(if (embedded) Color.White else statusBarColor)
             .then(if (embedded) Modifier else Modifier.statusBarsPadding())
+            // Màn mở riêng: chừa chỗ cho bàn phím (tab nhúng do MainDashboardScreen tự xử lý)
+            .then(if (embedded) Modifier else Modifier.imePadding())
     ) {
         // Main Fullscreen WebView
         AndroidView(
@@ -265,6 +271,8 @@ fun WebManageScreen(
                         @JavascriptInterface
                         fun reloadPage() {
                             post {
+                                // Tải lại thành công thì bỏ các mục lỗi/offline.html khỏi lịch sử Back
+                                clearHistoryOnLoad = true
                                 hasError = false
                                 isLoading = true
                                 loadUrl(latestUrl)

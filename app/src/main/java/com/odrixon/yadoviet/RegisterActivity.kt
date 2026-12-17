@@ -10,6 +10,7 @@ import com.odrixon.yadoviet.ui.screens.RegisterScreen
 import com.odrixon.yadoviet.ui.theme.YadoVietTheme
 import com.odrixon.yadoviet.utils.finishNoAnimation
 import com.odrixon.yadoviet.utils.startActivityAndFinishNoAnimation
+import com.odrixon.yadoviet.utils.startActivityNoAnimation
 
 class RegisterActivity : ComponentActivity() {
 
@@ -35,6 +36,10 @@ class RegisterActivity : ComponentActivity() {
                     },
                     onLoginClick = {
                         startActivityAndFinishNoAnimation<LoginActivity>()
+                    },
+                    onGoogleClick = {
+                        // Cùng luồng Google như màn Đăng nhập (Custom Tab + deep link → trang chủ)
+                        startActivityNoAnimation<GoogleLoginActivity>()
                     },
                     onRegisterSuccess = {
                         // Đã xác minh email → tài khoản tạo xong và đã đăng nhập (giống web) → vào thẳng trang chủ

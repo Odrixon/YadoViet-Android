@@ -347,3 +347,33 @@ fun MoreDualIcon(modifier: Modifier = Modifier.size(24.dp)) {
         drawCircle(color = ColorNavy, radius = 1.6f * scale, center = Offset(15f * scale, 15f * scale))
     }
 }
+
+@Composable
+fun RepairDualIcon(modifier: Modifier = Modifier.size(24.dp)) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val scale = w / 24f
+
+        drawCircle(
+            color = ColorNavy.copy(alpha = 0.06f),
+            radius = 10f * scale,
+            center = Offset(12f * scale, 13f * scale)
+        )
+
+        // Wrench Navy: đầu cờ lê (vòng hở góc trên-phải) + cán chéo xuống trái
+        drawArc(
+            color = ColorNavy,
+            startAngle = -10f,
+            sweepAngle = 290f,
+            useCenter = false,
+            topLeft = Offset(12f * scale, 5f * scale),
+            size = Size(7f * scale, 7f * scale),
+            style = Stroke(width = 1.8f * scale, cap = StrokeCap.Round)
+        )
+        drawLine(color = ColorNavy, start = Offset(13f * scale, 11f * scale), end = Offset(5f * scale, 19f * scale), strokeWidth = 2.5f * scale, cap = StrokeCap.Round)
+
+        // Sparkle Emerald (đã sửa xong)
+        drawLine(color = ColorEmerald, start = Offset(17.5f * scale, 15f * scale), end = Offset(17.5f * scale, 20f * scale), strokeWidth = 1.6f * scale, cap = StrokeCap.Round)
+        drawLine(color = ColorEmerald, start = Offset(15f * scale, 17.5f * scale), end = Offset(20f * scale, 17.5f * scale), strokeWidth = 1.6f * scale, cap = StrokeCap.Round)
+    }
+}

@@ -36,7 +36,6 @@ import androidx.compose.ui.unit.sp
 import com.odrixon.yadoviet.ui.theme.BrandPrimary
 import com.odrixon.yadoviet.ui.theme.InputBorder
 import com.odrixon.yadoviet.ui.theme.InputBorderFocus
-import com.odrixon.yadoviet.ui.theme.InputBackground
 import com.odrixon.yadoviet.ui.theme.TextMuted
 import com.odrixon.yadoviet.ui.theme.TextPrimary
 
@@ -66,7 +65,7 @@ fun AppTextField(
             .fillMaxWidth()
             .height(50.dp)
             .clip(shape)
-            .background(InputBackground)
+            .background(Color.White) // nền trắng, chỉ dùng viền để phân biệt ô nhập
             .border(width = 1.dp, color = borderColor, shape = shape),
         singleLine = singleLine,
         visualTransformation = visualTransformation,

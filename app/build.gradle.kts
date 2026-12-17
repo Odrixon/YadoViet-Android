@@ -52,12 +52,6 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
 
-    // CameraX & Barcode Scanner
-    implementation(libs.camera.core)
-    implementation(libs.camera.camera2)
-    implementation(libs.camera.lifecycle)
-    implementation(libs.camera.view)
-    implementation(libs.zxing.core)
     implementation(libs.androidx.browser) // Chrome Custom Tabs (đăng nhập Google)
 
     testImplementation(libs.junit)

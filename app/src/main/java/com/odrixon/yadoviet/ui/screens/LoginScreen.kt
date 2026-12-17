@@ -159,115 +159,39 @@ fun LoginScreen(
                 .padding(horizontal = 24.dp)
                 .padding(top = 16.dp, bottom = 24.dp)
         ) {
-            // Top Navigation / Back Button
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+            // Thanh trên: chỉ nút quay lại
+            IconButton(
+                onClick = onBackClick,
+                modifier = Modifier.size(40.dp).clip(CircleShape)
             ) {
-                IconButton(
-                    onClick = onBackClick,
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_arrow_back),
-                        contentDescription = "Quay lại",
-                        tint = TextPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Brand Logo Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.app_icon),
-                    contentDescription = "YadoViet Logo",
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Row(verticalAlignment = Alignment.Top) {
-                    Text(
-                        text = "YadoViet",
-                        color = BrandPrimary,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = (-0.5).sp
-                    )
-                    Text(
-                        text = "®",
-                        color = BrandAccent,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(start = 2.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // Form Heading
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = "Đăng nhập",
-                    color = TextPrimary,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = (-0.5).sp
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Chào mừng bạn trở lại!\nVui lòng đăng nhập để tiếp tục.",
-                    color = TextSecondary,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    lineHeight = 19.sp
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_arrow_back),
+                    contentDescription = "Quay lại",
+                    tint = TextPrimary,
+                    modifier = Modifier.size(22.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(32.dp))
 
-            // Phone or Email Input
+            RegisterHeading("Đăng nhập", "Chào mừng bạn trở lại YadoViet.")
+
             AppTextField(
                 value = phoneOrEmail,
                 onValueChange = { phoneOrEmail = it; errorMessage = null },
                 placeholder = "Email",
-                leadingIcon = painterResource(id = R.drawable.ic_smartphone),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
             )
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Password Input
             AppTextField(
                 value = password,
                 onValueChange = { password = it; errorMessage = null },
                 placeholder = "Mật khẩu",
-                leadingIcon = painterResource(id = R.drawable.ic_lock),
                 visualTransformation = if (isPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                trailingIcon = {
-                    IconButton(
-                        onClick = { isPasswordVisible = !isPasswordVisible },
-                        modifier = Modifier.size(24.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_visibility),
-                            contentDescription = if (isPasswordVisible) "Ẩn mật khẩu" else "Hiện mật khẩu",
-                            tint = if (isPasswordVisible) BrandPrimary else TextMuted,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
+                trailingIcon = { PasswordToggle(isPasswordVisible) { isPasswordVisible = !isPasswordVisible } }
             )
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -301,16 +225,15 @@ fun LoginScreen(
                     Text(
                         text = "Nhớ tài khoản",
                         color = TextSecondary,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontSize = 14.sp
                     )
                 }
 
                 Text(
                     text = "Quên mật khẩu?",
                     color = BrandPrimary,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
                     modifier = Modifier
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
@@ -322,7 +245,7 @@ fun LoginScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
             // Lỗi đăng nhập (từ validate hoặc API)
             errorMessage?.let { message ->
@@ -343,7 +266,6 @@ fun LoginScreen(
             PrimaryPillButton(
                 text = if (isSubmitting) "Đang đăng nhập..." else "Đăng nhập",
                 enabled = !isSubmitting,
-                trailingIcon = if (isSubmitting) null else painterResource(id = R.drawable.ic_arrow_forward),
                 onClick = { submitLogin() }
             )
 
@@ -360,12 +282,10 @@ fun LoginScreen(
                     color = DividerColor
                 )
                 Text(
-                    text = "HOẶC",
+                    text = "hoặc",
                     color = TextMuted,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                    letterSpacing = 1.sp
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(horizontal = 12.dp)
                 )
                 HorizontalDivider(
                     modifier = Modifier.weight(1f),
@@ -392,14 +312,13 @@ fun LoginScreen(
                 Text(
                     text = "Chưa có tài khoản? ",
                     color = TextSecondary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium
+                    fontSize = 14.sp
                 )
                 Text(
                     text = "Đăng ký ngay",
                     color = BrandPrimary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
                     modifier = Modifier.clickable {
                         onRegisterClick()
                     }

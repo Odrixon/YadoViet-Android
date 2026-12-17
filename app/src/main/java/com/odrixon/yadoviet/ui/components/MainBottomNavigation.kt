@@ -1,5 +1,7 @@
 package com.odrixon.yadoviet.ui.components
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -43,7 +45,7 @@ val BottomNavQrOverhang = 22.dp
 fun MainBottomNavigation(
     selectedTab: Int,
     onTabSelected: (Int) -> Unit,
-    onQrClick: () -> Unit,
+    onAiClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     // Outer container allowing central QR button to protrude naturally at the top
@@ -90,8 +92,14 @@ fun MainBottomNavigation(
                     modifier = Modifier.weight(1f)
                 )
 
-                // Central QR spacing placeholder
-                Spacer(modifier = Modifier.weight(1f))
+                // Ô giữa: chừa chỗ icon (nút nổi vẽ đè lên) + nhãn "Trợ lý AI" thẳng hàng với các tab khác
+                BottomNavCanvasItem(
+                    icon = { },
+                    label = "Trợ lý AI",
+                    isSelected = false,
+                    onClick = onAiClick,
+                    modifier = Modifier.weight(1f)
+                )
 
                 // Tab 2: Hóa đơn
                 BottomNavCanvasItem(
@@ -113,7 +121,7 @@ fun MainBottomNavigation(
             }
         }
 
-        // Floating Protruding QR Code Button (Aligned to Top Center)
+        // Floating Protruding center Button (icon AI; Aligned to Top Center)
         Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -137,32 +145,32 @@ fun MainBottomNavigation(
                             colors = listOf(BrandPrimary, Color(0xFF173BAB))
                         )
                     )
-                    .clickable { onQrClick() },
+                    .clickable { onAiClick() },
                 contentAlignment = Alignment.Center
             ) {
-                Canvas(modifier = Modifier.size(24.dp)) {
-                    val w = size.width
-                    val h = size.height
-                    val scale = w / 24f
-                    val stroke = 1.8f * scale
-
-                    // Top Left rect (x=3 y=3 w=7 h=7 rx=1.5)
-                    drawRoundRect(color = Color.White, topLeft = Offset(3f * scale, 3f * scale), size = Size(7f * scale, 7f * scale), cornerRadius = CornerRadius(1.5f * scale), style = Stroke(stroke))
-                    drawRoundRect(color = Color.White, topLeft = Offset(5.5f * scale, 5.5f * scale), size = Size(2f * scale, 2f * scale), cornerRadius = CornerRadius(0.5f * scale))
-
-                    // Top Right rect (x=14 y=3 w=7 h=7 rx=1.5)
-                    drawRoundRect(color = Color.White, topLeft = Offset(14f * scale, 3f * scale), size = Size(7f * scale, 7f * scale), cornerRadius = CornerRadius(1.5f * scale), style = Stroke(stroke))
-                    drawRoundRect(color = Color.White, topLeft = Offset(16.5f * scale, 5.5f * scale), size = Size(2f * scale, 2f * scale), cornerRadius = CornerRadius(0.5f * scale))
-
-                    // Bottom Left rect (x=3 y=14 w=7 h=7 rx=1.5)
-                    drawRoundRect(color = Color.White, topLeft = Offset(3f * scale, 14f * scale), size = Size(7f * scale, 7f * scale), cornerRadius = CornerRadius(1.5f * scale), style = Stroke(stroke))
-                    drawRoundRect(color = Color.White, topLeft = Offset(5.5f * scale, 16.5f * scale), size = Size(2f * scale, 2f * scale), cornerRadius = CornerRadius(0.5f * scale))
-
-                    // Data blocks
-                    drawRect(color = Color.White, topLeft = Offset(14f * scale, 14f * scale), size = Size(2.5f * scale, 2.5f * scale))
-                    drawRect(color = Color.White, topLeft = Offset(18.5f * scale, 14f * scale), size = Size(2.5f * scale, 2.5f * scale))
-                    drawRect(color = Color.White, topLeft = Offset(14f * scale, 18.5f * scale), size = Size(2.5f * scale, 2.5f * scale))
-                    drawRect(color = Color.White, topLeft = Offset(18.5f * scale, 18.5f * scale), size = Size(2.5f * scale, 2.5f * scale))
+                // Icon AI: hai ngôi sao lấp lánh (lớn trên-trái, nhỏ dưới-phải), cạnh cong lõm, đầu bo tròn
+                Canvas(modifier = Modifier.size(26.dp)) {
+                    val scale = size.width / 24f
+                    fun sparkle(cx: Float, cy: Float, r: Float) = Path().apply {
+                        val a = 0.1f * r  // điểm điều khiển gần trục → đầu nhọn thon
+                        val b = 0.55f * r // điểm điều khiển xa → cạnh cong lõm mềm
+                        fun c(x1: Float, y1: Float, x2: Float, y2: Float, x: Float, y: Float) =
+                            cubicTo(x1 * scale, y1 * scale, x2 * scale, y2 * scale, x * scale, y * scale)
+                        moveTo(cx * scale, (cy - r) * scale)
+                        c(cx + a, cy - b, cx + b, cy - a, cx + r, cy) // trên → phải
+                        c(cx + b, cy + a, cx + a, cy + b, cx, cy + r) // phải → dưới
+                        c(cx - a, cy + b, cx - b, cy + a, cx - r, cy) // dưới → trái
+                        c(cx - b, cy - a, cx - a, cy - b, cx, cy - r) // trái → trên
+                        close()
+                    }
+                    val big = sparkle(9.6f, 9.6f, 8.6f)
+                    val small = sparkle(19.2f, 19.2f, 3.8f)
+                    // Tô + viền cùng màu, nối tròn → đầu nhọn được bo tròn
+                    val round = Stroke(width = 1.6f * scale, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    listOf(big, small).forEach {
+                        drawPath(it, color = Color.White)
+                        drawPath(it, color = Color.White, style = round)
+                    }
                 }
             }
         }
