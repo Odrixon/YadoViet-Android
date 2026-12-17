@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Ảnh chụp tạm từ camera (đồng hồ điện nước...) -->
+    <cache-path name="camera" path="camera/" />
+</paths>

@@ -5,6 +5,12 @@ import com.odrixon.yadoviet.data.BranchRepository
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
+import android.net.Uri
+import android.webkit.ValueCallback
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
+import java.io.File
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -87,6 +93,20 @@ fun WebManageScreen(
     active: Boolean = true
 ) {
     val context = LocalContext.current
+
+    // <input type="file">: web có capture → mở camera chụp luôn; không có → mở trình chọn ảnh/file
+    var fileCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
+    var cameraUri by remember { mutableStateOf<Uri?>(null) }
+    val takePictureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val uri = cameraUri
+        fileCallback?.onReceiveValue(if (ok && uri != null) arrayOf(uri) else null)
+        fileCallback = null
+        cameraUri = null
+    }
+    val pickFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        fileCallback?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data))
+        fileCallback = null
+    }
     val view = LocalView.current
     var webView: WebView? by remember { mutableStateOf(null) }
     var progress by remember { mutableFloatStateOf(0f) }
@@ -281,6 +301,33 @@ fun WebManageScreen(
                     }, "YadoVietNative")
 
                     webChromeClient = object : WebChromeClient() {
+                        override fun onShowFileChooser(
+                            webView: WebView?,
+                            filePathCallback: ValueCallback<Array<Uri>>?,
+                            fileChooserParams: FileChooserParams?
+                        ): Boolean {
+                            // Huỷ lượt chọn trước nếu còn treo (WebView chỉ cho một lượt một lúc)
+                            fileCallback?.onReceiveValue(null)
+                            fileCallback = filePathCallback
+                            return try {
+                                if (fileChooserParams?.isCaptureEnabled == true) {
+                                    val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+                                    val file = File(dir, "meter_${System.currentTimeMillis()}.jpg")
+                                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                                    cameraUri = uri
+                                    takePictureLauncher.launch(uri)
+                                } else {
+                                    pickFileLauncher.launch(fileChooserParams!!.createIntent())
+                                }
+                                true
+                            } catch (e: Exception) {
+                                fileCallback = null
+                                cameraUri = null
+                                Toast.makeText(context, "Không mở được camera / trình chọn ảnh", Toast.LENGTH_SHORT).show()
+                                false
+                            }
+                        }
+
                         override fun onProgressChanged(view: WebView?, newProgress: Int) {
                             progress = newProgress / 100f
                             if (newProgress >= 100) {
